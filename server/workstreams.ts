@@ -78,6 +78,16 @@ export class Workstreams {
     };
   }
 
+  /** What it was asked, and the commits its repositories were at: enough to do it again as a test. */
+  async startedFrom(id: string): Promise<{ title: string; request: string; repos: string[] }> {
+    const [task, activity] = await Promise.all([this.#ofr.get<Task>(`/tasks/${encodeURIComponent(id)}`), this.#activity(id)]);
+    const repos = (task.repos ?? []).flatMap(({ owner, name }) => {
+      const first = activity.find((e) => e.kind === "repo_checked_out" && String(e.repo).toLowerCase().endsWith(`${owner}/${name}`.toLowerCase()));
+      return typeof first?.commit === "string" ? [`github.com:${owner}/${name}@${first.commit}`] : [];
+    });
+    return { title: toWorkstream(task, null).title, request: task.prompt, repos };
+  }
+
   /** A delivered file. `type` is there when a browser may show it. */
   async file(id: string, deliverable: string, signal: AbortSignal): Promise<{ name: string; size: number; type?: string; body: IncomingMessage }> {
     const path = `/tasks/${encodeURIComponent(id)}`;

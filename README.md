@@ -41,6 +41,12 @@ Either way a new device also has to be signed in: press Add a device and scan th
 
 The phone can show alerts while the app is closed. On an iPhone or iPad, add the app to the home screen first and open it from there. Alerts are encrypted for the device and travel through its maker's service.
 
+## Factories that improve themselves
+
+A factory with an improve stage can run improvement rounds. A round looks at recent work, makes one change, runs the old and the new version on your test tasks, and opens a pull request. The factory's Quality tab has the test tasks, the limit of a round and every round with its results. Nothing changes until you press Adopt, which merges the pull request with `gh`.
+
+Test tasks stay on this computer, never in the factory. Hide some of them: the worker that makes the change never sees those, so passing them means more.
+
 ## Settings of the factory runtime
 
 Settings, Runtime shows whether ofr runs, its log and its containers, and sets how many runs work at once, their size and their waiting times. Settings, Connections sets up Slack, a public address for events, Infisical and Langfuse. Both change ofr's own files, `~/.config/ofr/ofrd.toml` and `ofrd.env`, keep what you wrote there, and let ofr check the result first. New settings work after a restart, which has a button too.

@@ -5,6 +5,7 @@ import type { AppState, Automation, Draft, Factory, FactoryPage, FactoryStage, P
 import { call } from "./api.ts";
 import { Files } from "./Files.tsx";
 import { ago, Dot, money, Problem, Top, useAction, useNow, useRead } from "./parts.tsx";
+import { Quality, RoundScreen } from "./Quality.tsx";
 import { placeOf } from "./Factories.tsx";
 import { MissedStart } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
@@ -13,6 +14,7 @@ const TABS = [
   ["", "Overview"],
   ["files", "Files"],
   ["starts", "Starts by itself"],
+  ["quality", "Quality"],
 ] as const;
 
 export function FactoryScreen({ state, project, name, tab, file }: { state: AppState; project?: Project; name: string; tab: string; file: string }) {
@@ -61,7 +63,7 @@ export function FactoryScreen({ state, project, name, tab, file }: { state: AppS
           says={{ changed: "Saving checks the whole factory first.", saved: "Saved. New workstreams use it.", idle: "Changes are saved in the factory's folder. New workstreams use them." }}
           {...(factory.github && { github: (path: string) => onGitHub(factory.github as NonNullable<Factory["github"]>, path) })}
         />
-      ) : tab === "starts" ? <Starts state={state} name={name} /> : <Overview state={state} name={name} />}
+      ) : tab === "starts" ? <Starts state={state} name={name} /> : tab === "quality" ? (file ? <RoundScreen name={name} id={file} key={file} /> : <Quality state={state} name={name} />) : <Overview state={state} name={name} />}
     </>
   );
 }

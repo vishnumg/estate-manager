@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { AppEvent, AppState, DraftChange, Project } from "../shared/types.ts";
+import { Connections } from "./connections.ts";
 import { Drafts } from "./drafts.ts";
 import { Problem } from "./errors.ts";
 import { answerMissed, fire, listFiles, readFactory, readFile, readStarts, saveFiles, setPaused, setUpdates, update } from "./factories.ts";
@@ -14,7 +16,7 @@ import { Hub } from "./hub.ts";
 import { Ofr } from "./ofr.ts";
 import { Push } from "./push.ts";
 import { Remote, WayProblem } from "./remote.ts";
-import { Connections } from "./connections.ts";
+import { Rounds } from "./rounds.ts";
 import { Runtime } from "./runtime.ts";
 import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
@@ -77,6 +79,15 @@ const change = z.discriminatedUnion("kind", [
 const usd = z.number().positive("a limit is more than $0").max(1e6).nullable();
 const many = z.int().min(0).max(99_999);
 const web = z.url({ protocol: /^https?$/, error: "an address starts with https:// or http://" }).max(2_000);
+const test = z.object({
+  title: short.trim().min(1, "a test task needs a name"),
+  request: words.trim().min(1, "a test task needs a request"),
+  good: words.trim().min(1, "say what a good result is"),
+  answer: words,
+  hidden: z.boolean(),
+  repos: z.array(z.string().regex(/^github\.com:[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)).max(20),
+});
+const was = z.object({ id: short, hidden: z.boolean() });
 const bodies = {
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
   noSecret: z.object({ for: secretFor }),
@@ -122,6 +133,13 @@ const bodies = {
     ]),
   }),
   draftChange: change,
+  test,
+  changedTest: z.object({ was, task: test }),
+  noTest: z.object({ was }),
+  roundLimit: z.object({ usd }),
+  folder: z.object({ folder: z.string().min(1).max(4096) }),
+  adopt: z.object({ head: z.string().regex(/^[0-9a-f]{40}$/) }),
+  drop: z.object({ why: words }),
   address: z.object({ address: short }),
   infisical: z.object({ url: web.or(z.literal("")), projectId: short, environment: short, path: z.string().max(400), clientId: z.string().max(4096).optional(), clientSecret: z.string().max(4096).optional() }),
   langfuse: z.object({ url: web, projectId: short, secretKey: z.string().max(4096).optional() }),
@@ -144,6 +162,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   const threads = new Threads(store, hub, changed, { draft: (id) => drafts.place(id), ...threadOptions });
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
 
+  const rounds = new Rounds(ofr, join(data, "tests"));
   const runtime = new Runtime(ofr);
   const connections = new Connections(ofr, runtime);
   const remote = new Remote(store, port, changed);
@@ -413,6 +432,44 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
     return c.body(null, 204);
   });
 
+  api.get("/factories/:name/quality", async (c) => c.json(await rounds.quality(c.req.param("name"))));
+  api.put("/factories/:name/round-limit", async (c) => {
+    await rounds.setLimit(c.req.param("name"), (await read(c, bodies.roundLimit)).usd);
+    return c.body(null, 204);
+  });
+  api.put("/factories/:name/tests-folder", async (c) => {
+    await rounds.useFolder(c.req.param("name"), (await read(c, bodies.folder)).folder);
+    return c.body(null, 204);
+  });
+  api.post("/factories/:name/tests", async (c) => {
+    await rounds.saveTest(c.req.param("name"), await read(c, bodies.test));
+    return c.body(null, 204);
+  });
+  api.put("/factories/:name/tests", async (c) => {
+    const b = await read(c, bodies.changedTest);
+    await rounds.saveTest(c.req.param("name"), b.task, b.was);
+    return c.body(null, 204);
+  });
+  api.delete("/factories/:name/tests", async (c) => {
+    await rounds.removeTest(c.req.param("name"), (await read(c, bodies.noTest)).was);
+    return c.body(null, 204);
+  });
+  api.post("/factories/:name/rounds", async (c) => {
+    const made = await rounds.start(c.req.param("name"), (await read(c, bodies.again)).key);
+    await work.refresh();
+    return c.json(made, 201);
+  });
+  api.get("/rounds/:id", async (c) => c.json(await rounds.round(c.req.param("id"))));
+  api.post("/rounds/:id/adopt", async (c) => {
+    await rounds.adopt(c.req.param("id"), (await read(c, bodies.adopt)).head);
+    await work.refresh();
+    return c.body(null, 204);
+  });
+  api.post("/rounds/:id/drop", async (c) => {
+    await rounds.drop(c.req.param("id"), (await read(c, bodies.drop)).why);
+    return c.body(null, 204);
+  });
+
   api.get("/runtime", async (c) => c.json(await runtime.view()));
   api.get("/runtime/log", async (c) => c.json({ text: await runtime.log() }));
   api.post("/runtime/restart", async (c) => {
@@ -470,6 +527,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
     return c.json(await work.start(b.factory, b.project, b.prompt, b.key), 201);
   });
   api.get("/workstreams/:id", async (c) => c.json(await work.detail(c.req.param("id"))));
+  api.get("/workstreams/:id/start", async (c) => c.json(await work.startedFrom(c.req.param("id"))));
   api.get("/workstreams/:id/runs/:run", async (c) => c.json(await work.run(c.req.param("id"), c.req.param("run"))));
   /** A delivered file to save, or with `?show` to look at. An agent wrote it, so nothing in it may run here. */
   api.get("/workstreams/:id/files/:file", async (c) => {

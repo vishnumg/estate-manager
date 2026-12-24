@@ -44,6 +44,7 @@ export type Task = {
   stageDisplay?: string;
   questions?: Question[];
   trigger?: { automation: string; provider?: string; schedule?: string };
+  target?: { stage?: string; worker?: string };
   trial?: unknown;
   labels?: Record<string, string>;
   repos?: { owner: string; name: string }[];

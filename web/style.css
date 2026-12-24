@@ -117,6 +117,8 @@ a.item:hover { background: #151517; color: var(--text); }
 .runs td { padding: 13px 20px 13px 0; white-space: nowrap; }
 .runs tr { border-bottom: 1px solid var(--line); }
 .runs td:first-child { white-space: normal; min-width: 200px; }
+.runs.few { min-width: 0; }
+.runs.few td:first-child { min-width: 0; }
 .runs a { color: var(--text); font-size: 14px; font-weight: 500; }
 .runs a:hover { color: #d3b6ff; }
 .middle { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 36px; }
@@ -278,3 +280,6 @@ legend { padding: 0; margin-bottom: 10px; }
 .amount { width: 84px; min-height: 40px; padding: 0 12px; text-align: right; background: var(--bg); color: var(--text); border: 1px solid var(--edge); border-radius: 9px; font: inherit; }
 .log { max-height: 340px; overflow: auto; margin: 0; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command code { white-space: pre; max-height: 200px; overflow: auto; }
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 20px; margin: 0; }
+.numbers dt { color: var(--soft); font-size: 13px; }
+.numbers dd { margin: 0; display: flex; flex-direction: column; }

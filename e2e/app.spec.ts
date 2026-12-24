@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, OFR, test, type World } from "./world.ts";
 
@@ -770,4 +771,107 @@ test("connections: a public address, Slack, Infisical and Langfuse", async ({ pa
   await service("Langfuse").getByRole("button", { name: "Turn off" }).click();
   await expect(service("Langfuse")).toContainText("Off");
   expect(readFileSync(`${world.home}/ofrd.toml`, "utf8")).not.toContain("langfuse");
+});
+
+/** A factory that draws badly, and whose improver knows how to do it better. */
+const drawer: Record<string, string> = {
+  "factory.yaml": `schemaVersion: "0.1"
+name: drawer
+description: Draws a star.
+codeForges: [github]
+repositories:
+  - {owner: ann, name: factories, deferred: true}
+workerDefaults:
+  model: stub-model
+  runner: plain
+blueprint:
+  worker: foreman
+  start:
+    to: draw
+  stages:
+    draw:
+      worker: artist
+      prompt: |
+        shell: echo bad
+        sleep: 2
+        cost: 0.5
+        say: finish: end | bad
+      to: end
+    improve:
+      worker: improver
+      prompt: |
+        shell: cd /workspace/factories && git config --global user.name a && git config --global user.email a@b && git switch -qC idea && sed -i 's/echo bad/echo good/; s/0.5/0.25/' drawer/factory.yaml && git commit -qam idea
+        shell: cd /workspace/factories && factory-compare HEAD > /tmp/out 2>&1; echo "exit $?" >> /tmp/out
+        file: /tmp/out
+        say: finish: end | Opened https://github.com/ann/factories/pull/7
+      to: end
+`,
+  "runners/plain.yaml": "platform:\n  os: linux\n  linux:\n    dockerImage: IMAGE\n",
+  "workers/foreman/worker.md": "---\nworkerRole: foreman\n---\nYou lead.\n",
+  "workers/artist/worker.md": "---\ndescription: Draws.\nworkerRole: custom\n---\nYou draw.\n",
+  "workers/improver/worker.md": "---\ndescription: Improves.\nworkerRole: custom\nrequiredRepos:\n  - {owner: ann, name: factories}\nx-comparisons: run\n---\nYou improve.\n",
+  "scorers/whole/scorer.md": "---\nname: Whole star\ndescription: The star has all its points.\nscopeMode: task\nlabels:\n  - {value: pass, score: 1}\n  - {value: miss, score: 0}\npassingScore: 1\n---\nscore: miss | a point is gone\n",
+};
+
+test("an improvement round, from the first test task to a new version", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  test.setTimeout(300_000);
+  const image = await world.imageWithGitHub();
+  for (const [path, text] of Object.entries(drawer)) {
+    mkdirSync(dirname(`${world.home}/drawer/${path}`), { recursive: true });
+    writeFileSync(`${world.home}/drawer/${path}`, text.replace("IMAGE", image));
+  }
+  world.pushToGitHub("ann/factories", "drawer", `${world.home}/drawer`);
+  await world.signInToGitHub();
+  await world.startOfrd();
+  await page.reload();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByLabel("Repository and folder").fill("ann/factories/drawer");
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await page.getByRole("navigation", { name: "Factory" }).getByRole("link", { name: "Quality" }).click();
+  await expect(page.getByText("Has judged nothing yet.")).toBeVisible();
+  const rounds = page.getByRole("region", { name: "Improvement rounds" });
+  await expect(rounds.getByRole("button", { name: "Start one now" })).toBeDisabled();
+
+  for (const [name, hidden] of [["A plain star", false], ["A star with a tail", true]] as const) {
+    await page.getByRole("button", { name: "Add a test task" }).click();
+    const form = page.getByRole("form", { name: "New test task" });
+    await form.getByLabel("Name").fill(name);
+    await form.getByLabel("Request").fill("finish: draw | | Draw a star");
+    await form.getByLabel("What a good result has").fill("score: pass | all there");
+    if (hidden) await form.getByLabel("Hide it from the worker that makes the change").check();
+    if (hidden) await look(page, "quality-test-task");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("group", { name })).toContainText(hidden ? "Hidden" : "Visible");
+  }
+  await rounds.getByRole("button", { name: "Change" }).click();
+  await rounds.getByLabel("Limit for the test runs of a round, in $").fill("20");
+  await rounds.getByRole("button", { name: "Save" }).click();
+  await expect(rounds).toContainText("At most $20 for the test runs of a round");
+
+  await rounds.getByRole("button", { name: "Start one now" }).click();
+  await expect(rounds.getByRole("button", { name: "One is working" })).toBeDisabled();
+  await rounds.getByRole("link", { name: /Round 1 (Looks|Compares)/ }).click();
+  await expect(page.getByText(/of 12 test runs are judged/)).toBeVisible({ timeout: 60_000 });
+  type Round = { state: string; comparison?: { state: string; commit: string } };
+  let round: Round | undefined;
+  await expect.poll(async () => (([round] = await world.ofr<Round[]>("/factories/drawer/rounds")), round?.comparison?.state), { timeout: 200_000 }).toBe("SUCCEEDED");
+  await expect(page.getByText("Waiting for you.")).toBeVisible();
+  world.openPull("Draw all points", "Two stars were delivered with a point missing. This version **counts them**.", round?.comparison?.commit ?? "", "diff --git a/drawer/factory.yaml b/drawer/factory.yaml\n--- a/drawer/factory.yaml\n+++ b/drawer/factory.yaml\n@@ -17,4 +17,4 @@ blueprint:\n       prompt: |\n-        shell: echo bad\n+        shell: echo good\n");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Round 1: Draw all points" })).toBeVisible();
+  await expect(page.getByText("6 of 6", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /A star with a tail/ })).toContainText("3 of 3");
+  await expect(page.getByText("$0.25", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "What changes" })).toContainText("shell: echo good");
+  await look(page, "round");
+  await page.getByRole("link", { name: "All rounds" }).click();
+  await expect(page.getByRole("region", { name: "Waiting for you" })).toContainText("Round 1 found a version that is as good");
+  await look(page, "quality");
+  await page.getByRole("link", { name: "Compare" }).click();
+  await page.getByRole("button", { name: "Adopt" }).click();
+  await expect(page.getByText("Adopted")).toBeVisible();
+  expect(world.merged()).toContain(`https://github.com/ann/factories/pull/7 --squash --match-head-commit ${round?.comparison?.commit}`);
 });

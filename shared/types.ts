@@ -459,3 +459,56 @@ export type ConnectionsView = {
   infisical?: InfisicalSettings;
   langfuse?: LangfuseSettings;
 };
+
+export type Tally = { passes: number; runs: number };
+/** Something a round lets both versions of a factory do. */
+export type NewTestTask = {
+  title: string;
+  request: string;
+  /** What the judge looks for. */
+  good: string;
+  /** What it hears when it asks. */
+  answer: string;
+  hidden: boolean;
+  /** Repositories and the commits they start at. */
+  repos: string[];
+};
+export type TestTask = NewTestTask & { id: string; /** The factory as it is, when it was last compared. */ now?: Tally };
+export type Round = {
+  id: string;
+  number: number;
+  /** Of its pull request. Empty without one. */
+  title: string;
+  state: "working" | "comparing" | "asks" | "waits" | "adopted" | "dropped" | "nothing" | "failed";
+  startedAt: string;
+  spentUsd: number;
+  progress?: { done: number; all: number };
+  passed?: { current: Tally; changed: Tally };
+};
+export type DiffFile = { path: string; lines: { sign: "+" | "-" | " "; text: string }[] };
+export type RoundPage = Round & {
+  factory: string;
+  why: string;
+  error?: string;
+  url?: string;
+  tests: { title: string; hidden: boolean; current: Tally; changed: Tally }[];
+  cost?: Record<"current" | "changed", { usd: number; seconds: number }>;
+  diff: DiffFile[];
+  /** Whether the pull request still holds what was compared, and its newest commit. */
+  canDecide?: { head: string; isCompared: boolean };
+};
+export type QualityView = {
+  improves: { stage: string; start?: { name: string; title: string; on: boolean; cron?: string } } | null;
+  /** False with an older ofr. */
+  canRun: boolean;
+  scorers: { name: string; about: string; results: { label: string; count: number; passed: boolean }[] }[];
+  roundLimitUsd: number | null;
+  /** Where the test tasks are, once there are some. */
+  folder?: string;
+  tests: TestTask[];
+  /** A folder of them that has a mistake in it. */
+  unread?: string;
+  /** The workstream of a round that is not in `rounds` yet, because its worker has not started. */
+  starting?: string;
+  rounds: Round[];
+};
