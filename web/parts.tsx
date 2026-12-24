@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import type { FeedItem } from "../shared/types.ts";
+import { call } from "./api.ts";
 
 export const Dot = ({ state }: { state: string }) => <span className={`dot ${state}`} aria-hidden="true" />;
 
@@ -50,6 +51,22 @@ export function useAction(): { busy: boolean; error: string; act: (f: () => Prom
     }
   };
   return { busy, error, act };
+}
+
+/** Reads something, and again when one of `deps` changes. */
+export function useRead<T>(path: string, deps: unknown[]): { found: T | null; error: string; read: () => Promise<void> } {
+  const [found, setFound] = useState<T | null>(null);
+  const [error, setError] = useState("");
+  const read = async () => {
+    try {
+      setFound(await call<T>(path));
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  useEffect(() => void read(), [path, ...deps]);
+  return { found, error, read };
 }
 
 /** Model output. Pictures are links, so opening a thread never loads something from elsewhere. */

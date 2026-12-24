@@ -61,6 +61,7 @@ test("first start, a project, and a thread that goes on after the app was away",
   await expect(waits).toBeVisible();
   await expect(since).toHaveCount(0);
   await page.goBack();
+  await expect(page.getByText("It answered: made it")).toBeVisible();
 
   await world.stopApp();
   await expect(page.getByText("Estate Manager does not answer.")).toBeVisible();
@@ -354,7 +355,7 @@ test("a factory: what it does, its files, and what starts it", async ({ page, wo
   await tabs.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("button", { name: "Remove factory" }).click();
   await page.getByRole("button", { name: "Remove small" }).click();
-  await expect(page.getByText("None yet. A factory is a folder")).toBeVisible();
+  await expect(page.getByText("None yet. Describe one")).toBeVisible();
 });
 
 test("a factory from GitHub and its new versions", async ({ page, world }) => {
@@ -463,4 +464,160 @@ test("the phone menu, and keys that do not fit", async ({ page, world, browser }
   const other = await stranger.newPage();
   expect((await other.goto(world.url))?.status()).toBe(401);
   await stranger.close();
+});
+
+const cards = (page: Page) => page.getByRole("list", { name: "Stages", exact: true }).getByRole("listitem");
+
+test("a factory that Claude drafts, changed in forms and saved on this computer", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  await world.startOfrd();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories", exact: true }).click();
+  await page.getByRole("link", { name: "New factory" }).click();
+  await look(page, "new-factory");
+  await page.getByLabel("In your own words").fill(
+    "file: automations/weekly-notes/automation.md | ---\\ndisplayName: Weekly notes\\ntriggers:\\n  - provider: schedule\\n    event: cron_fired\\n    schedule: {name: weekly, cron: \"0 16 * * 5\"}\\n---\\nWrite the notes.\\n",
+  );
+  await page.getByLabel("Its name").fill("Release notes");
+  await expect(page.getByText("Its files call it release-notes.")).toBeVisible();
+  await page.getByRole("button", { name: "Only on this computer" }).click();
+  await page.getByRole("button", { name: "Draft it" }).click();
+
+  // What Claude writes shows by itself, and Claude can ask ofr about it.
+  await expect(page.getByRole("heading", { name: "release-notes" })).toBeVisible();
+  await expect(page.getByText(/It answered: .*created/)).toBeVisible();
+  await page.getByRole("link", { name: "Starts by itself" }).click();
+  await expect(page.getByRole("region", { name: "Weekly notes" })).toContainText("Fridays, 4:00 PM");
+  await write(page, "Tell Claude what to change", "check");
+  await expect(page.getByText("It answered: No errors.")).toBeVisible();
+  await look(page, "draft-starts");
+  await page.getByRole("region", { name: "Weekly notes" }).getByRole("button", { name: "Change" }).click();
+  const start = page.getByRole("form", { name: "Weekly notes" });
+  await start.getByLabel("Day").selectOption("Weekdays");
+  await start.getByLabel("Time").fill("09:30");
+  await start.getByRole("button", { name: "Keep" }).click();
+  await expect(page.getByRole("region", { name: "Weekly notes" })).toContainText("Weekdays, 9:30 AM");
+
+  // Stages and workers, in forms.
+  await page.getByRole("link", { name: "Stages", exact: true }).click();
+  await expect(cards(page)).toHaveText([/Make/, /Review/, /Reply/]);
+  await page.getByRole("button", { name: "Add a stage" }).click();
+  const adding = page.getByRole("form", { name: "Add a stage" });
+  await adding.getByLabel("Name").fill("Collect");
+  await adding.getByLabel("Comes before").selectOption("Make");
+  await adding.getByLabel("What it does").fill("List what was merged.");
+  await adding.getByRole("button", { name: "Add stage" }).click();
+  await expect(cards(page)).toHaveText([/Collect/, /Make/, /Review/, /Reply/]);
+  await cards(page).getByRole("link", { name: "Make by" }).click();
+  const make = page.getByRole("form", { name: "Make" });
+  await make.getByLabel("What it does here").fill("Write the notes.");
+  await make.getByLabel("Ask me before it goes on").check();
+  await look(page, "draft-stage");
+  await make.getByRole("button", { name: "Keep changes" }).click();
+  await expect(cards(page).nth(1)).toContainText("asks you");
+  await expect(make.getByLabel("When").first()).toHaveValue("The person approved.");
+  await expect(page.getByText("No errors", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Workers" }).click();
+  await page.getByRole("link", { name: "reviewer" }).click();
+  const reviewer = page.getByRole("form", { name: "reviewer" });
+  await reviewer.getByLabel("Instructions").fill("Be strict.");
+  await reviewer.getByLabel(/^Model/).selectOption("Haiku");
+  await look(page, "draft-worker");
+  await reviewer.getByRole("button", { name: "Keep changes" }).click();
+  await expect(reviewer.getByRole("button", { name: "Keep changes" })).toBeDisabled();
+
+  // An error is shown where it is, and nothing is saved with it.
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  const file = page.getByRole("textbox", { name: "factory.yaml" });
+  await expect(file).toHaveValue(/collect:/);
+  const good = await file.inputValue();
+  await file.fill(good.replace("to: make", "to: nowhere"));
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^\d errors?$/)).toBeVisible();
+  await page.getByRole("link", { name: "Stages", exact: true }).click();
+  await expect(page.getByRole("region", { name: "What is wrong" })).toContainText("nowhere");
+  await look(page, "draft-error");
+  await page.getByRole("region", { name: "What is wrong" }).getByRole("link").first().click();
+  await file.fill(good);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("No errors", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Quality" }).click();
+  await expect(page.getByText("It does not improve itself")).toBeVisible();
+  await look(page, "draft-quality");
+
+  await page.getByRole("link", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Valid Open Factory Spec")).toBeVisible();
+  await look(page, "draft-save");
+  await page.getByRole("button", { name: "Save it here" }).click();
+  await expect(page.getByRole("region", { name: "How work moves" })).toContainText("collect");
+  expect(readFileSync(`${world.home}/factories/release-notes/workers/reviewer/worker.md`, "utf8")).toContain("Be strict.");
+
+  // Later changes start from what the factory is then.
+  writeFileSync(`${world.home}/factories/release-notes/workers/maker/worker.md`, "---\ndescription: Writes.\nworkerRole: custom\n---\nWrite well.\n");
+  await page.getByRole("button", { name: "Change with Claude" }).click();
+  await expect(page.getByText("Changes to a factory")).toBeVisible();
+  await page.getByRole("link", { name: "Workers" }).click();
+  await page.getByRole("link", { name: "maker" }).click();
+  await expect(page.getByLabel("Instructions")).toHaveValue("Write well.");
+  await page.getByRole("link", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Nothing new to save" })).toBeDisabled();
+  await page.getByRole("button", { name: "Delete draft" }).click();
+  await page.getByRole("button", { name: "Delete it" }).click();
+  await expect(page.getByRole("region", { name: "release-notes" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Drafts" })).toHaveCount(0);
+});
+
+test("a factory goes to GitHub as a pull request, and so do its changes", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  mkdirSync(`${world.home}/readme`);
+  writeFileSync(`${world.home}/readme/README.md`, "# Factories\n");
+  world.pushToGitHub("ann/factories", ".", `${world.home}/readme`);
+  await world.signInToGitHub();
+  await world.startOfrd();
+  await page.reload();
+  await addProject(page, world);
+  await page.goto(`${world.url}/drafts/new`);
+  await page.getByLabel("Its name").fill("maps");
+  await page.getByLabel("Repository").fill("ann/nothing");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByRole("alert")).toContainText("ann/nothing could not be read from GitHub");
+  await page.getByLabel("Repository").fill("https://github.com/ann/factories");
+  await page.getByRole("button", { name: "Start" }).click();
+
+  // With a repository of its own, it improves itself from the start.
+  await expect(page.getByText("No errors", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Stages apart" })).toContainText("Improve");
+  await page.getByRole("link", { name: "Quality" }).click();
+  await expect(page.getByRole("region", { name: "It improves itself" })).toContainText("off until you turn it on");
+  await look(page, "draft-improves");
+  await page.getByRole("link", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Open a pull request" }).click();
+  const saved = page.getByRole("region", { name: "Saved" });
+  await expect(saved.getByRole("link", { name: "Open the pull request" })).toHaveAttribute("href", "https://github.com/ann/factories/pull/1");
+  expect(world.pulls()).toContain("Add the factory maps");
+  await look(page, "draft-saved");
+
+  // More changes join the pull request while it is open.
+  await page.getByRole("link", { name: "Workers" }).click();
+  await page.getByRole("link", { name: "maker" }).click();
+  await page.getByLabel("Instructions").fill("Draw maps.");
+  await page.getByRole("button", { name: "Keep changes" }).click();
+  await page.getByRole("link", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Add to the pull request" }).click();
+  await expect(page.getByRole("button", { name: "Nothing new to save" })).toBeVisible();
+  expect(world.pulls().match(/^create$/gm)).toHaveLength(1);
+
+  world.mergeOnGitHub("ann/factories");
+  await saved.getByRole("button", { name: "It is merged, add it" }).click();
+  await expect(page.getByRole("region", { name: "Version" })).toBeVisible();
+  await page.getByRole("button", { name: "Change with Claude" }).click();
+  await page.getByRole("link", { name: "Workers" }).click();
+  await page.getByRole("link", { name: "maker" }).click();
+  await expect(page.getByLabel("Instructions")).toHaveValue("Draw maps.");
+  await page.getByLabel("Instructions").fill("Draw better maps.");
+  await page.getByRole("button", { name: "Keep changes" }).click();
+  await page.getByRole("link", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Open a pull request" }).click();
+  await expect(saved.getByRole("link", { name: "Open the pull request" })).toHaveAttribute("href", "https://github.com/ann/factories/pull/2");
+  expect(world.pulls()).toContain("Change the factory maps");
 });

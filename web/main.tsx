@@ -2,6 +2,8 @@ import { Component, type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppState, Project } from "../shared/types.ts";
 import { connect, useLive } from "./api.ts";
+import { DraftScreen } from "./Draft.tsx";
+import { NewFactory } from "./NewFactory.tsx";
 import { FactoryScreen } from "./Factory.tsx";
 import { Factories } from "./Factories.tsx";
 import { Home, ProjectSettings } from "./Home.tsx";
@@ -53,6 +55,8 @@ function App() {
     <Frame state={state} project={chosen} online={online} path={path}>
       {first === "factories" ? (
         id ? <FactoryScreen state={state} project={chosen} name={id} tab={kind} file={thing} key={id} /> : <Factories state={state} />
+      ) : first === "drafts" ? (
+        id === "new" ? <NewFactory state={state} key={kind} /> : <DraftScreen state={state} id={id} tab={kind} item={thing} key={id} />
       ) : first === "inbox" ? (
         <Inbox state={state} />
       ) : first === "runs" ? (
@@ -137,8 +141,8 @@ function Frame(props: { state: AppState; project?: Project; online: boolean; pat
       <Sidebar state={props.state} project={props.project} path={props.path} open={open} />
       <main className="screen">
         {!props.online && <div className="banner">Estate Manager does not answer. This page goes on when it is back.</div>}
-        {/* Files of one factory are one screen, so its list stays where it was. */}
-        <Fence key={props.path.startsWith("/factories/") ? props.path.split("/").slice(0, 4).join("/") : props.path}>{props.children}</Fence>
+        {/* The parts of one factory are one screen, so what is open in it stays. */}
+        <Fence key={props.path.startsWith("/factories/") ? props.path.split("/").slice(0, 4).join("/") : props.path.startsWith("/drafts/") ? props.path.split("/").slice(0, 3).join("/") : props.path}>{props.children}</Fence>
       </main>
     </div>
   );

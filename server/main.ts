@@ -15,7 +15,7 @@ const data = process.env.ESTATE_MANAGER_DATA ?? join(process.env.XDG_DATA_HOME ?
 const projects = process.env.ESTATE_MANAGER_PROJECTS ?? join(homedir(), "projects");
 
 const key = loadKey(data);
-const { app, begin, close } = createApp({ key, store: openStore(data), projects });
+const { app, begin, close } = createApp({ key, store: openStore(data), projects, drafts: join(data, "drafts") });
 
 const web = fileURLToPath(new URL("../dist", import.meta.url));
 if (!existsSync(web)) console.warn("The page is not built yet. Run pnpm build.");

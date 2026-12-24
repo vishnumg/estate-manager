@@ -16,7 +16,10 @@ export type ThreadState = "working" | "asks" | "done" | "stopped" | "failed";
 export type Thread = {
   /** Also the id of the Claude Code session. */
   id: string;
+  /** Empty for the conversation about a draft. */
   project: string;
+  /** The draft of a factory that it is about. */
+  draft?: string;
   title: string;
   mode: Mode;
   /** Empty for Claude Code's own default. */
@@ -233,6 +236,7 @@ export type AppState = {
   threads: Thread[];
   workstreams: Workstream[];
   factories: Factory[];
+  drafts: Draft[];
   missed: Missed[];
   /** When the Inbox was last left (`all`), and when each thread and workstream was last looked at. */
   seen: Record<string, string>;
@@ -292,3 +296,82 @@ export type AppEvent =
   | { type: "item"; thread: string; item: FeedItem }
   | { type: "asks"; thread: string; asks: ThreadAsk[] }
   | { type: "workstream"; id: string };
+
+/** Where a draft is saved: a folder of a repository on GitHub, or a folder on this computer. */
+export type DraftHome = { kind: "github"; repo: string; folder: string } | { kind: "folder"; folder: string };
+/** A factory that is being made or changed. Nothing of it runs. */
+export type Draft = {
+  id: string;
+  name: string;
+  home: DraftHome;
+  /** The conversation about it, once there is one. */
+  thread?: string;
+  /** Started from the factory at its home, to change it. */
+  changes: boolean;
+  createdAt: string;
+  saved?: { at: string; /** The pull request, or the page to open one. */ url?: string; opened?: boolean };
+};
+export type NewDraft = {
+  name: string;
+  about: string;
+  /** The factory whose files it starts with. Without one, it starts with a small working factory. */
+  copy?: string;
+  home: DraftHome;
+};
+export type Fault = { severity: "error" | "warning"; text: string; file?: string; line?: number; help?: string };
+export type DraftPage = {
+  /** What ofr says about the files. Null when it does not run, so nobody knows. */
+  faults: Fault[] | null;
+  /** Why the parts below are not complete: a file that cannot be read as YAML. */
+  unread?: string;
+  /** Differs from what was saved last. */
+  unsaved: boolean;
+  stages: DraftStage[];
+  workers: DraftWorker[];
+  starts: DraftStart[];
+  scorers: { name: string; about: string; labels: string[]; model: string }[];
+  /** Whether it has a stage that makes it better, and when that starts. */
+  improves: { stage: string; start?: string } | null;
+  defaults: { model: string; effort: string; secrets: string[] };
+};
+export type DraftStage = {
+  id: string;
+  name: string;
+  worker: string;
+  /** A step of the foreman's own conversation. */
+  inline: boolean;
+  /** Not on the way of ordinary work. */
+  apart: boolean;
+  /** Has stages of its own, so it is changed in the files. */
+  nested: boolean;
+  instructions: string;
+  outputs: string;
+  /** What it shows the person before it goes on. */
+  ask?: string;
+  next: { to: string; when: string }[];
+};
+export type DraftWorker = {
+  name: string;
+  about: string;
+  foreman: boolean;
+  instructions: string;
+  /** Empty for the factory's default. */
+  model: string;
+  effort: string;
+  /** Null for the factory's default. */
+  secrets: string[] | null;
+  skills: string[];
+  stages: string[];
+};
+export type DraftStart = { name: string; title: string; on: boolean; stage?: string; request: string; cron?: string; triggers: string[] };
+/** One change to a draft that needs no knowledge of its files. */
+export type DraftChange =
+  | { kind: "stage"; stage: string; worker?: string; instructions?: string; outputs?: string; ask?: string | null; next?: { to: string; when: string }[] }
+  | { kind: "add-stage"; name: string; worker: string; instructions: string; before: string }
+  | { kind: "remove-stage"; stage: string }
+  | { kind: "worker"; worker: string; about?: string; instructions?: string; model?: string; effort?: string; secrets?: string[] | null }
+  | { kind: "add-worker"; name: string; about: string; instructions: string }
+  | { kind: "remove-worker"; worker: string }
+  | { kind: "start"; start: string; on?: boolean; cron?: string; request?: string }
+  | { kind: "add-start"; name: string; cron: string; request: string }
+  | { kind: "remove-start"; start: string };

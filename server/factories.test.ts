@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { githubPlace } from "../shared/github.ts";
-import { scheduleSays } from "../shared/schedule.ts";
+import { fromCron, scheduleSays, toCron, weeklySays } from "../shared/schedule.ts";
 import { describe as page, toArrival, toFactoryStages } from "./factories.ts";
 import type { Config } from "./ofr.ts";
 
@@ -68,4 +68,19 @@ test("what arrived", () => {
   const d = { id: "1", source: "forges/github", receivedAt: "2026-12-24T01:00:00Z", outcome: "accepted" as const, event: "issue_labeled" };
   expect(toArrival(d)).toMatchObject({ from: "GitHub", event: "issue labeled", result: "Nothing listens for this", started: [] });
   expect(toArrival({ ...d, started: [{ automation: "a", task: "t" }] })).toMatchObject({ result: "Started work", started: ["t"] });
+});
+
+test("a day and time of the reader, there and back", () => {
+  const india = 330;
+  expect(toCron({ days: [5], time: "16:00" }, india)).toBe("30 10 * * 5");
+  // Early morning in India is the day before in UTC.
+  expect(toCron({ days: [0], time: "02:00" }, india)).toBe("30 20 * * 6");
+  expect(toCron({ days: [], time: "09:00" }, -480)).toBe("0 17 * * *");
+  expect(toCron({ days: [1, 2, 3, 4, 5], time: "02:00" }, india)).toBe("30 20 * * 0,1,2,3,4");
+  for (const offset of [330, -480, 0, 845])
+    for (const days of [[], [0], [6], [1, 2, 3, 4, 5], [1, 3]])
+      for (const time of ["00:10", "12:00", "23:50"]) expect(fromCron(toCron({ days, time }, offset), offset)).toEqual({ days, time });
+  expect(fromCron("0 9 * * 7", 0)).toEqual({ days: [0], time: "09:00" });
+  for (const other of ["*/5 * * * *", "0 9 1 * *", "@daily", "0 9 * * MON"]) expect(fromCron(other, 0)).toBeNull();
+  expect(weeklySays({ days: [1, 3], time: "09:05" }, "en-US").replace(/\s/g, " ")).toBe("Mondays, Wednesdays, 9:05 AM");
 });

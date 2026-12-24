@@ -37,7 +37,7 @@ function Waiting({ item, state, now }: { item: Thread | Workstream; state: AppSt
   const { busy, error, act } = useAction();
   const project = state.projects.find((p) => p.id === item.project)?.name;
   const answer = quick(item);
-  const from = isWork(item) ? [project, item.factory, item.state === "asks" && item.title] : [project, `thread ${item.title}`];
+  const from = isWork(item) ? [project, item.factory, item.state === "asks" && item.title] : item.draft ? [`factory ${state.drafts.find((d) => d.id === item.draft)?.name ?? "draft"}`] : [project, `thread ${item.title}`];
   return (
     <section className="card waiting" aria-label={item.title}>
       <div className="row wrap">

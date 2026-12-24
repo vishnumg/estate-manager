@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 /**
  * A stand-in for the model behind Claude Code, so that tests use the real `claude` without
  * an account. The last thing the user wrote decides the answer:
- * `run: CMD`, `write: FILE`, `ask`, `plan`, `slow`, or anything else to be repeated.
+ * `run: CMD`, `write: FILE`, `file: FILE | TEXT`, `check` (a draft), `ask`, `plan`, `slow`, or anything else to be repeated.
  */
 export async function startModel(): Promise<{ url: string; server: Server }> {
   const server = createServer((req, res) => {
@@ -66,6 +66,9 @@ function answer(ask: any): Block {
   const m = /^(run|write): (.+)$/m.exec(last);
   if (m?.[1] === "run") return tool("Bash", { command: m[2], description: "Runs it" });
   if (m?.[1] === "write") return tool("Write", { file_path: m[2], content: "one\ntwo\n" });
+  const file = /^file: (\S+) \| (.+)$/m.exec(last);
+  if (file) return tool("Write", { file_path: file[1], content: file[2]?.replaceAll("\\n", "\n") });
+  if (last === "check") return tool("mcp__factory__check_factory", {});
   if (last === "ask")
     return tool("AskUserQuestion", {
       questions: [

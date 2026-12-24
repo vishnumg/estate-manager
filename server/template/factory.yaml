@@ -1,0 +1,82 @@
+# An Open Factory Spec 0.1 factory.
+# Spec: https://github.com/warpdotdev/open-factory-spec
+schemaVersion: "0.1"
+name: "{{name}}"
+description: Does what a request asks, checks it, and hands it over.
+
+codeForges: [github]
+
+#if improves
+# A task names the repository it works on when it starts. This one is the factory's own:
+# it is deferred, so only the improver, which requires it, gets a checkout.
+repositories:
+  - {owner: "{{owner}}", name: "{{repo}}", deferred: true}
+#else
+# A task names the repository it works on when it starts.
+repositories: []
+#end
+
+# Names only. The values are set in the app.
+secrets: [GITHUB_TOKEN]
+
+# What every worker has unless its own file says otherwise.
+workerDefaults:
+  harness:
+    type: claude-code
+    model: claude-opus-5-6
+  runner: general
+  secrets: [GITHUB_TOKEN]
+
+# How work moves. The foreman takes the request, gives each stage to its worker, and
+# picks the first way out whose condition holds.
+blueprint:
+  worker: foreman
+  start:
+    to: make
+  stages:
+    make:
+      worker: maker
+      inputs: The request, and the review's findings when the work comes back.
+      outputs: What was made and where it is, and how each part of the request was met.
+      prompt: Do what the request asks. When findings came back, fix each of them.
+      to: review
+    review:
+      worker: reviewer
+#if improves
+      inputs: The request and the work, or the pull request of an improvement round.
+      outputs: One verdict, PASS or FAIL, and the findings; and whether it was an improvement round.
+#else
+      inputs: The request and the work.
+      outputs: One verdict, PASS or FAIL, and the findings.
+#end
+      prompt: Check the work against the request, as your instructions say.
+      to:
+#if improves
+        - stage: reply
+          when: It was a pull request of an improvement round, whatever the verdict.
+#end
+        - stage: make
+          when: The verdict on the work is FAIL, and it has come back fewer than two times.
+        - stage: reply
+          when: The verdict on the work is PASS, or it has come back two times already.
+    reply:
+      worker: foreman
+      prompt: >-
+        Write a short reply to the requester: what was done, where it is, and anything
+        that is still missing. End with just that reply.
+      to: end
+#if improves
+    # Only automations/weekly-improvement starts this one.
+    improve:
+      worker: improver
+      outputs: >-
+        The address of a pull request with one tested change to this factory and its
+        comparison, or the reason the round ended without one.
+      prompt:
+        file: stages/improve.md
+      to:
+        - stage: review
+          when: The round opened a pull request.
+        - stage: reply
+          when: The round ended without a pull request.
+#end

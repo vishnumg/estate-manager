@@ -6,7 +6,7 @@ Projects, Claude Code threads and factory workstreams in one web app, on your ow
 - A **thread** is one normal Claude Code session in that folder, with your own sign-in, settings and skills.
 - A **workstream** is one run of a factory for the project. [Open Factory Runtime](https://github.com/vishnumg/open-factory-runtime) (ofr) does the work in containers, and the app shows its stages, questions and results.
 - The **Inbox** collects every question from every project, and **Runs** lists all factory work.
-- A **factory** is a folder with [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) files.
+- A **factory** is a folder with [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) files. Say what a new one should do and Claude drafts it. You change the draft in words, in forms or in its files, ofr checks it, and saving puts it in a folder or opens a pull request.
 
 ## Install
 
@@ -32,7 +32,7 @@ Factories use Claude with a token of their own. Make one with `claude setup-toke
 
 ## Where things are
 
-- `~/.local/share/estate-manager` holds the list of projects and threads, and the key that signs a browser in.
+- `~/.local/share/estate-manager` holds the list of projects and threads, drafts of factories, and the key that signs a browser in.
 - Conversations are in Claude Code's own files. Every thread can be continued there with `claude --resume`.
 - Tasks, runs and secrets belong to ofr.
 - New projects are made in `~/projects`, or in the folder that `ESTATE_MANAGER_PROJECTS` names.

@@ -9,7 +9,7 @@ export const threadSays = (t: Thread) =>
 export const isWork = (x: Thread | Workstream): x is Workstream => "factory" in x;
 
 /** Work that belongs to no project has an address of its own. */
-export const linkTo = (x: Thread | Workstream) => `${x.project ? `/p/${x.project}` : ""}/${isWork(x) ? "w" : "t"}/${x.id}`;
+export const linkTo = (x: Thread | Workstream) => !isWork(x) && x.draft ? `/drafts/${x.draft}` : `${x.project ? `/p/${x.project}` : ""}/${isWork(x) ? "w" : "t"}/${x.id}`;
 
 const ANSWERS: Record<string, string> = { approved: "Approve", changes: "Ask for changes", rejected: "Reject", retry: "Try again", stop: "Stop here" };
 /** What a button for this answer says. */
@@ -105,7 +105,7 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
         <Link to="/runs" className="item" {...here("/runs")}>
           Runs
         </Link>
-        <Link to="/factories" className="item" {...here("/factories")}>
+        <Link to="/factories" className="item" {...here("/factories")} {...here("/drafts")}>
           Factories
         </Link>
         <Link to="/settings/secrets" className="item" {...here("/settings")}>

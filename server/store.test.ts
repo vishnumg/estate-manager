@@ -17,6 +17,6 @@ test("keeps what was saved, readable by its owner only", () => {
 test("keeps a file it cannot read, and starts empty", () => {
   const at = dir();
   writeFileSync(join(at, "state.json"), "{ half");
-  expect(openStore(at).data).toEqual({ projects: [], threads: [], seen: {} });
+  expect(openStore(at).data).toEqual({ projects: [], threads: [], drafts: [], seen: {} });
   expect(readFileSync(join(at, "state.json.bad"), "utf8")).toBe("{ half");
 });

@@ -25,6 +25,8 @@ export class World {
   readonly github = join(this.home, "github");
   /** What the app printed. */
   said = "";
+  /** What the app gets when the person uses GitHub. */
+  signedIn: Record<string, string> = {};
   #app?: ChildProcess;
   #ofrd?: ChildProcess;
 
@@ -52,6 +54,7 @@ export class World {
         ANTHROPIC_API_KEY: "sk-ant-stand-in",
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         NO_PROXY: "127.0.0.1,localhost",
+        ...this.signedIn,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -87,6 +90,37 @@ export class World {
     git("add", "-A");
     git("commit", "-q", "-m", "Change");
   }
+
+  /** Lets the app push to the stand-in for GitHub, and open pull requests there with a stand-in for gh. */
+  async signInToGitHub(): Promise<void> {
+    const bin = join(this.home, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/bin/sh
+case "$1 $2" in
+  "pr create") printf '%s\\n' "$@" >> ${this.home}/pulls; echo https://github.com/ann/factories/pull/$(grep -c '^create$' ${this.home}/pulls);;
+  "pr view") cat ${this.home}/pull-state 2>/dev/null || echo OPEN;;
+  *) exit 1;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const config = join(this.home, "app-gitconfig");
+    writeFileSync(config, `[user]\n  name = Ann\n  email = ann@example.com\n[url "file://${this.github}/"]\n  insteadOf = https://github.com/\n`);
+    this.signedIn = { GIT_CONFIG_GLOBAL: config, PATH: `${bin}:${process.env.PATH}` };
+    await this.stopApp();
+    await this.startApp();
+  }
+  /** Merges what was pushed last, as its owner would on GitHub. */
+  mergeOnGitHub(repo: string): void {
+    const git = (...args: string[]) => execFileSync("git", ["-C", join(this.github, `${repo}.git`), "-c", "user.name=Ann", "-c", "user.email=ann@example.com", ...args], { encoding: "utf8" });
+    const newest = git("for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/factory-*").split("\n")[0] ?? "";
+    git("merge", "--quiet", "--no-edit", newest);
+    git("branch", "--quiet", "-D", newest);
+    writeFileSync(join(this.home, "pull-state"), "MERGED");
+  }
+  pulls = () => readFileSync(join(this.home, "pulls"), "utf8");
 
   async startOfrd(): Promise<void> {
     const socket = join(this.home, "ofrd.sock");

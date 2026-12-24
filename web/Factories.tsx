@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AppState, Factory } from "../shared/types.ts";
 import { call } from "./api.ts";
-import { Problem, Top, useAction } from "./parts.tsx";
+import { Dot, Problem, Top, useAction } from "./parts.tsx";
 import { FolderPicker } from "./Start.tsx";
 import { go, Link } from "./router.tsx";
 
@@ -11,9 +11,12 @@ export function Factories({ state }: { state: AppState }) {
   return (
     <>
       <Top title="Factories">
-        <button type="button" className="button main" disabled={down || adding} onClick={() => setAdding(true)}>
+        <button type="button" className="button" disabled={down || adding} onClick={() => setAdding(true)}>
           Add a factory
         </button>
+        <Link to="/drafts/new" className="button main">
+          New factory
+        </Link>
       </Top>
       {down && (
         <div className="banner">
@@ -23,8 +26,25 @@ export function Factories({ state }: { state: AppState }) {
       <div className="scroll">
         <div className="page">
           {adding && <Add cancel={() => setAdding(false)} />}
+          {state.drafts.length > 0 && (
+            <section aria-label="Drafts" className="col" style={{ gap: 4 }}>
+              <h2>Drafts</h2>
+              {state.drafts.map((d) => {
+                const thread = state.threads.find((t) => t.id === d.thread);
+                return (
+                  <Link key={d.id} to={`/drafts/${d.id}`} className="line">
+                    <Dot state={thread?.state === "working" || thread?.state === "asks" ? thread.state : "stopped"} />
+                    <span className="grow">{d.name}</span>
+                    <span className="soft small">
+                      {thread?.state === "working" ? "Claude works on it" : thread?.state === "asks" ? "needs you" : d.saved ? (d.saved.url ? "sent to GitHub" : "saved") : d.changes ? "changes that are not saved" : "not saved yet"}
+                    </span>
+                  </Link>
+                );
+              })}
+            </section>
+          )}
           {state.factories.length === 0 && !adding && (
-            <p className="soft">{down ? "Your factories show here when the runtime is back." : "None yet. A factory is a folder with Open Factory Spec files."}</p>
+            <p className="soft">{down ? "Your factories show here when the runtime is back." : "None yet. Describe one and Claude drafts it, or add one that exists."}</p>
           )}
           {state.factories.map((f) => {
             const busyNow = state.workstreams.filter((w) => w.factory === f.name && !w.finishedAt && w.state !== "done").length;

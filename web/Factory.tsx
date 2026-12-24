@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { scheduleSays } from "../shared/schedule.ts";
-import type { AppState, Automation, Factory, FactoryFile, FactoryFileText, FactoryPage, FactoryStage, Project, StartsView } from "../shared/types.ts";
+import type { AppState, Automation, Draft, Factory, FactoryPage, FactoryStage, Project, StartsView } from "../shared/types.ts";
 import { call } from "./api.ts";
-import { ago, dollars, Dot, money, Problem, Top, useAction, useNow } from "./parts.tsx";
+import { Files } from "./Files.tsx";
+import { ago, dollars, Dot, money, Problem, Top, useAction, useNow, useRead } from "./parts.tsx";
 import { placeOf } from "./Factories.tsx";
 import { MissedStart } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
@@ -31,6 +32,7 @@ export function FactoryScreen({ state, project, name, tab, file }: { state: AppS
   return (
     <>
       <Top title={name} sub={placeOf(factory)}>
+        <Change factory={factory} />
         {project && (
           <Link to={`/p/${project.id}/new-workstream`} className="button main" onClick={() => localStorage.setItem("estate-manager-factory", name)}>
             Start a workstream
@@ -49,25 +51,19 @@ export function FactoryScreen({ state, project, name, tab, file }: { state: AppS
           The factory runtime is not running. <Link to="/setup">Check this computer</Link>
         </div>
       )}
-      {tab === "files" ? <Files state={state} factory={factory} file={file} /> : tab === "starts" ? <Starts state={state} name={name} /> : <Overview state={state} name={name} />}
+      {tab === "files" ? (
+        <Files
+          api={base}
+          link={`${base}/files`}
+          file={file}
+          news={state.ofr}
+          off={state.ofr === "down"}
+          says={{ changed: "Saving checks the whole factory first.", saved: "Saved. New workstreams use it.", idle: "Changes are saved in the factory's folder. New workstreams use them." }}
+          {...(factory.github && { github: (path: string) => onGitHub(factory.github as NonNullable<Factory["github"]>, path) })}
+        />
+      ) : tab === "starts" ? <Starts state={state} name={name} /> : <Overview state={state} name={name} />}
     </>
   );
-}
-
-/** Reads something of a factory, and again when one of `deps` changes. */
-function useRead<T>(path: string, deps: unknown[]): { found: T | null; error: string; read: () => Promise<void> } {
-  const [found, setFound] = useState<T | null>(null);
-  const [error, setError] = useState("");
-  const read = async () => {
-    try {
-      setFound(await call<T>(path));
-      setError("");
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-  useEffect(() => void read(), [path, ...deps]);
-  return { found, error, read };
 }
 
 function Overview({ state, name }: { state: AppState; name: string }) {
@@ -202,6 +198,30 @@ function Overview({ state, name }: { state: AppState; name: string }) {
   );
 }
 
+/** Opens a draft of the factory. What it does stays as it is until the draft is saved. */
+function Change({ factory }: { factory: Factory }) {
+  const { busy, error, act } = useAction();
+  const home = factory.github ? { kind: "github", repo: factory.github.repo, folder: factory.github.folder } : { kind: "folder", folder: factory.path };
+  return (
+    <>
+      <Problem text={error} />
+      <button
+        type="button"
+        className="button"
+        disabled={busy}
+        onClick={() =>
+          void act(async () => {
+            const draft = await call<Draft>("/drafts", { name: factory.name, about: "", copy: factory.name, home });
+            go(`/drafts/${draft.id}`);
+          })
+        }
+      >
+        Change with Claude
+      </button>
+    </>
+  );
+}
+
 /** Which version is in use, and how a newer one comes in. */
 function FromGitHub({ name, github, updates, read }: { name: string; github: NonNullable<Factory["github"]>; updates: boolean; read: () => Promise<void> }) {
   const { busy, error, act } = useAction();
@@ -303,127 +323,6 @@ function Remove({ name }: { name: string }) {
       </div>
       <Problem text={error} />
     </>
-  );
-}
-
-/** Changed files of one factory that are not saved yet, by path. They outlive a reload, not the tab. */
-type Drafts = Record<string, { text: string; base: string }>;
-
-function Files({ state, factory: { name, github }, file }: { state: AppState; factory: Factory; file: string }) {
-  const key = `factory-files-${name}`;
-  const at = `/factories/${encodeURIComponent(name)}`;
-  const { found: files, error } = useRead<FactoryFile[]>(`${at}/files`, [state.ofr]);
-  const [drafts, setDrafts] = useState<Drafts>(() => JSON.parse(sessionStorage.getItem(key) ?? "{}"));
-  const [last, setShown] = useState<FactoryFileText | null>(null);
-  const [unread, setUnread] = useState("");
-  const [saved, setSaved] = useState(false);
-  const { busy, error: refused, act } = useAction();
-  const path = file || files?.find((f) => f.path === "factory.yaml")?.path || files?.[0]?.path || "";
-  // An answer for a file that was left meanwhile does not count.
-  const shown = last?.path === path ? last : null;
-  useEffect(() => sessionStorage.setItem(key, JSON.stringify(drafts)), [key, drafts]);
-  const open = async () => {
-    try {
-      const read = await call<FactoryFileText>(`${at}/file?path=${encodeURIComponent(path)}`);
-      setUnread("");
-      return read;
-    } catch (e) {
-      setUnread((e as Error).message);
-      return null;
-    }
-  };
-  useEffect(() => {
-    let left = false;
-    setShown(null);
-    setUnread("");
-    if (path) void open().then((f) => !left && setShown(f));
-    return () => {
-      left = true;
-    };
-  }, [path, at]);
-  const changed = Object.keys(drafts);
-  const text = drafts[path]?.text ?? shown?.text ?? "";
-  const edit = (next: string) => {
-    if (!shown) return;
-    setSaved(false);
-    setDrafts(({ [path]: old, ...rest }) => (next === shown.text ? rest : { ...rest, [path]: { text: next, base: old?.base ?? shown.base } }));
-  };
-  const save = () =>
-    act(async () => {
-      await call(`${at}/files`, { files: changed.map((p) => ({ path: p, ...drafts[p] })) }, "PUT");
-      setShown(await open());
-      setDrafts({});
-      setSaved(true);
-    });
-  const discard = async () => {
-    setDrafts({});
-    setShown(await open());
-  };
-  if (!files) return <div className="middle">{state.ofr === "up" && <Problem text={error} />}</div>;
-  return (
-    <div className="files">
-      <nav aria-label="Files">
-        {files.map((f) => {
-          const cut = f.path.lastIndexOf("/") + 1;
-          return (
-            <Link key={f.path} to={`${at}/files/${encodeURIComponent(f.path)}`} {...(f.path === path && { "aria-current": "page" as const })}>
-              <span className="soft">{f.path.slice(0, cut)}</span>
-              {f.path.slice(cut)}
-              {drafts[f.path] && <span title="Changed, not saved"> ●</span>}
-            </Link>
-          );
-        })}
-      </nav>
-      <div className="editor">
-        <select className="button" aria-label="File" value={path} onChange={(e) => go(`${at}/files/${encodeURIComponent(e.target.value)}`)}>
-          {files.map((f) => (
-            <option key={f.path} value={f.path}>
-              {f.path}
-              {drafts[f.path] ? " (changed)" : ""}
-            </option>
-          ))}
-        </select>
-        {unread ? (
-          <Problem text={unread} />
-        ) : (
-          <textarea
-            aria-label={path}
-            spellCheck={false}
-            autoCapitalize="off"
-            value={text}
-            readOnly={!shown || busy || !!github}
-            onChange={(e) => edit(e.target.value)}
-          />
-        )}
-        {refused && <pre className="error refused" role="alert">{refused}</pre>}
-        {github ? (
-          <p className="soft small">
-            These files come from GitHub, so they change there.{" "}
-            <a href={onGitHub(github, path)} target="_blank" rel="noreferrer">
-              Open this file on GitHub
-            </a>
-          </p>
-        ) : (
-        <div className="row wrap">
-          <span className="soft small grow" role="status">
-            {changed.length > 0
-              ? `${changed.length === 1 ? "One file" : `${changed.length} files`} changed. Saving checks the whole factory first.`
-              : saved
-                ? "Saved. New workstreams use it."
-                : "Changes are saved in the factory's folder. New workstreams use them."}
-          </span>
-          {changed.length > 0 && (
-            <button type="button" className="button" disabled={busy} onClick={() => void discard()}>
-              Discard
-            </button>
-          )}
-          <button type="button" className="button main" disabled={busy || !changed.length || state.ofr === "down"} onClick={() => void save()}>
-            {busy ? "Checking" : changed.length > 1 ? `Save ${changed.length} files` : "Save"}
-          </button>
-        </div>
-        )}
-      </div>
-    </div>
   );
 }
 

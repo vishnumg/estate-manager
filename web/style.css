@@ -252,3 +252,25 @@ details > summary { cursor: pointer; }
   .editor { padding: 12px 16px; }
   .editor > select { display: block; max-width: none; }
 }
+
+/* A draft of a factory */
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 10px; }
+.draft { flex: 1; min-height: 0; display: flex; }
+.draft > .parts { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.draft > .beside { flex: 0 0 min(420px, 38%); min-width: 0; border-left: 1px solid var(--line); }
+.phone-only { display: none !important; }
+.stages.open li { padding: 0; }
+.stages.open a { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: 11px; color: var(--text); }
+.stages.open a:hover { background: var(--raised); }
+.stages.open a[aria-current] { background: var(--picked); box-shadow: 0 0 0 2px var(--accent); }
+.button[aria-current] { border-color: var(--accent); background: var(--picked); }
+.way { display: flex; gap: 10px; }
+.way input { flex: 1; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 9px; background: var(--card); font-size: 14px; }
+@media (max-width: 1000px) {
+  .phone-only { display: flex !important; order: -1; }
+  .draft > .beside { display: none; }
+  .draft.talks > .parts { display: none; }
+  .draft.talks > .beside { display: flex; flex: 1; border: 0; }
+}
+@media (max-width: 760px) { .way { flex-wrap: wrap; } .way input { flex-basis: 100%; order: 1; } }

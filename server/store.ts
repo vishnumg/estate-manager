@@ -1,13 +1,18 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Project, Thread } from "../shared/types.ts";
+import type { Snapshot } from "./draft-files.ts";
+import type { Draft, Project, Thread } from "../shared/types.ts";
 
 export type Saved = {
   projects: Project[];
   threads: Thread[];
+  drafts: SavedDraft[];
   /** When things were last looked at. `all` is the Inbox. */
   seen: Record<string, string>;
 };
+
+/** `before` is what was at its home when it was last the same, by path. `branch` holds its pull request. */
+export type SavedDraft = Draft & { before: Snapshot; branch?: string };
 
 /** Projects and the list of threads, in one file. Conversations are Claude Code's, work is ofrd's. */
 export type Store = {
@@ -18,7 +23,7 @@ export type Store = {
 export function openStore(dir: string): Store {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "state.json");
-  const data: Saved = { projects: [], threads: [], seen: {} };
+  const data: Saved = { projects: [], threads: [], drafts: [], seen: {} };
   if (existsSync(file)) {
     try {
       Object.assign(data, JSON.parse(readFileSync(file, "utf8")));

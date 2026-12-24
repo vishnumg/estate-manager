@@ -4,7 +4,8 @@ import { Readable } from "node:stream";
 import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import type { AppEvent, AppState, Project } from "../shared/types.ts";
+import type { AppEvent, AppState, DraftChange, Project } from "../shared/types.ts";
+import { Drafts } from "./drafts.ts";
 import { Problem } from "./errors.ts";
 import { answerMissed, fire, listFiles, readFactory, readFile, readStarts, saveFiles, setPaused, setUpdates, update } from "./factories.ts";
 import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
@@ -22,6 +23,8 @@ export type AppOptions = {
   store: Store;
   /** Where new projects are made. */
   projects: string;
+  /** Where factories are kept while they are made. */
+  drafts: string;
   ofr?: Ofr;
   threads?: ThreadOptions;
   work?: WorkOptions;
@@ -35,6 +38,35 @@ const secretFor = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("factory"), factory: short.min(1) }),
   z.object({ kind: z.literal("project"), repo: short.min(1) }),
 ]);
+const name = z.string().min(1).max(100);
+const cron = z.string().max(100).regex(/^\s*(\S+\s+){4}\S+\s*$/, "a schedule has five fields");
+const change = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("stage"),
+    stage: name,
+    worker: name.optional(),
+    instructions: words.optional(),
+    outputs: words.optional(),
+    ask: words.nullable().optional(),
+    next: z.array(z.object({ to: name, when: words })).max(20).optional(),
+  }),
+  z.object({ kind: z.literal("add-stage"), name, worker: name, instructions: words.min(1, "a stage needs instructions"), before: name }),
+  z.object({ kind: z.literal("remove-stage"), stage: name }),
+  z.object({
+    kind: z.literal("worker"),
+    worker: name,
+    about: words.optional(),
+    instructions: words.optional(),
+    model: name.or(z.literal("")).optional(),
+    effort: name.or(z.literal("")).optional(),
+    secrets: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, "a secret's name has letters, numbers and underscores")).max(50).nullable().optional(),
+  }),
+  z.object({ kind: z.literal("add-worker"), name, about: words, instructions: words.min(1, "a worker needs instructions") }),
+  z.object({ kind: z.literal("remove-worker"), worker: name }),
+  z.object({ kind: z.literal("start"), start: name, on: z.boolean().optional(), cron: cron.optional(), request: words.optional() }),
+  z.object({ kind: z.literal("add-start"), name, cron, request: words.min(1, "a start needs a request") }),
+  z.object({ kind: z.literal("remove-start"), start: name }),
+]) satisfies z.ZodType<DraftChange>;
 const usd = z.number().positive("a limit is more than $0").max(1e6).nullable();
 const bodies = {
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
@@ -63,10 +95,20 @@ const bodies = {
   paused: z.object({ paused: z.boolean() }),
   missed: z.object({ action: z.enum(["run", "skip"]) }),
   updates: z.object({ on: z.boolean() }),
+  draft: z.object({
+    name: short,
+    about: words,
+    copy: short.optional(),
+    home: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("github"), repo: short, folder: short }),
+      z.object({ kind: z.literal("folder"), folder: z.string().min(1).max(4096) }),
+    ]),
+  }),
+  draftChange: change,
 };
 
 /** The app's server: every route, behind the guard. */
-export function createApp({ key, store, projects, ofr = new Ofr(), threads: threadOptions, work: workOptions }: AppOptions) {
+export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Ofr(), threads: threadOptions, work: workOptions }: AppOptions) {
   const hub = new Hub();
   let telling: NodeJS.Timeout | undefined;
   const changed = () => {
@@ -75,7 +117,8 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
       hub.send({ type: "state", state: state() });
     }, 40);
   };
-  const threads = new Threads(store, hub, changed, threadOptions);
+  const drafts = new Drafts(store, ofr, draftsAt, changed);
+  const threads = new Threads(store, hub, changed, { draft: (id) => drafts.place(id), ...threadOptions });
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
 
   const state = (): AppState => ({
@@ -83,6 +126,7 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     threads: store.data.threads,
     workstreams: work.list,
     factories: work.factories,
+    drafts: drafts.list,
     missed: work.missed,
     seen: store.data.seen,
     ofr: work.up ? "up" : "down",
@@ -252,6 +296,38 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     await work.refresh();
     return c.body(null, 204);
   });
+
+  /** With words about what it should do, Claude starts on it at once. */
+  api.post("/drafts", async (c) => {
+    const b = await read(c, bodies.draft);
+    const draft = await drafts.create(b);
+    if (b.about.trim())
+      await drafts.say(draft.id, b.about, threads).catch(async (e) => {
+        await drafts.remove(draft.id, threads);
+        throw e;
+      });
+    return c.json(draft, 201);
+  });
+  api.get("/drafts/:id", async (c) => c.json(await drafts.page(c.req.param("id"))));
+  api.delete("/drafts/:id", async (c) => {
+    await drafts.remove(c.req.param("id"), threads);
+    return c.body(null, 204);
+  });
+  api.post("/drafts/:id/changes", async (c) => {
+    drafts.change(c.req.param("id"), await read(c, bodies.draftChange));
+    return c.body(null, 204);
+  });
+  api.post("/drafts/:id/messages", async (c) => {
+    await drafts.say(c.req.param("id"), (await read(c, bodies.message)).text, threads);
+    return c.body(null, 204);
+  });
+  api.get("/drafts/:id/files", (c) => c.json(drafts.files(c.req.param("id"))));
+  api.get("/drafts/:id/file", (c) => c.json(drafts.file(c.req.param("id"), c.req.query("path") ?? "")));
+  api.put("/drafts/:id/files", async (c) => {
+    drafts.saveFiles(c.req.param("id"), (await read(c, bodies.files)).files);
+    return c.body(null, 204);
+  });
+  api.post("/drafts/:id/save", async (c) => c.json(await drafts.save(c.req.param("id"), (from) => work.addFactory(from))));
 
   api.get("/spending", async (c) => c.json(await work.spending()));
   api.put("/factories/:name/limits", async (c) => {

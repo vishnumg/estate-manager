@@ -131,19 +131,13 @@ function useThread(id: string): { detail: ThreadDetail | null; error: string } {
 }
 
 export function ThreadScreen({ state, project, id }: { state: AppState; project: Project; id: string }) {
-  const { detail, error } = useThread(id);
   const thread = state.threads.find((t) => t.id === id);
   const [repo, setRepo] = useState<{ branch: string | null; changed: number } | null>(null);
   const [naming, setNaming] = useState(false);
-  const { error: failed, act } = useAction();
-  useSeen(id, thread?.updatedAt);
   useEffect(() => {
     if (thread?.state !== "working") void call<typeof repo>(`/projects/${project.id}/repo`).then(setRepo, () => {});
   }, [project.id, thread?.state]);
   if (!thread) return <Top title="This thread is not here any more" />;
-  const answer = (ask: ThreadAsk, a: ThreadAnswer) => call(`/threads/${id}/asks/${encodeURIComponent(ask.id)}`, a);
-  const ask = detail?.asks[0];
-  const only = ask?.kind === "questions" && ask.questions.length === 1 ? ask.questions[0] : undefined;
   return (
     <>
       {naming ? (
@@ -161,48 +155,60 @@ export function ThreadScreen({ state, project, id }: { state: AppState; project:
         </Top>
       )}
       <div className="talk">
-        <div className="main">
-          <Following on={detail}>
-            <div className="feed">
-              <Problem text={error} />
-              {detail && <FeedView items={detail.feed} />}
-              {detail?.asks.map((a) => (
-                <Ask key={a.id} ask={a} folder={project.folder} answer={(x) => answer(a, x)} />
-              ))}
-              {thread.state === "working" && (
-                <p className="row soft small" style={{ gap: 8 }} role="status">
-                  <Dot state="working" /> Working
-                </p>
-              )}
-            </div>
-          </Following>
-          <div className="bottom">
-            <Problem text={failed} />
-            <Composer
-              key={ask ? `ask-${ask.id}` : "message"}
-              label={
-                !ask ? "Message Claude Code" : only ? "Or write another answer" : ask.kind === "plan" ? "Say what to change in the plan" : "Or say what to do instead"
-              }
-              draft={`thread-${id}`}
-              send={(text) =>
-                !ask
-                  ? call(`/threads/${id}/messages`, { text })
-                  : only
-                    ? answer(ask, { allow: true, answers: { [only.question]: text } })
-                    : answer(ask, { allow: false, message: text })
-              }
-            >
-              <Choices {...thread} set={(change) => void act(() => call(`/threads/${id}`, change, "PATCH"))} />
-              {(thread.state === "working" || thread.state === "asks") && (
-                <button type="button" className="button" onClick={() => void act(() => call(`/threads/${id}/stop`, {}))}>
-                  Stop
-                </button>
-              )}
-            </Composer>
-          </div>
-        </div>
+        <Conversation thread={thread} folder={project.folder} label="Message Claude Code" choices />
       </div>
     </>
+  );
+}
+
+/** What was said in a thread, what it asks, and where one answers. */
+export function Conversation({ thread, folder, label, choices }: { thread: Thread; folder: string; label: string; choices?: boolean }) {
+  const { id } = thread;
+  const { detail, error } = useThread(id);
+  const { error: failed, act } = useAction();
+  useSeen(id, thread.updatedAt);
+  const answer = (ask: ThreadAsk, a: ThreadAnswer) => call(`/threads/${id}/asks/${encodeURIComponent(ask.id)}`, a);
+  const ask = detail?.asks[0];
+  const only = ask?.kind === "questions" && ask.questions.length === 1 ? ask.questions[0] : undefined;
+  return (
+    <div className="main">
+      <Following on={detail}>
+        <div className="feed">
+          <Problem text={error} />
+          {detail && <FeedView items={detail.feed} />}
+          {detail?.asks.map((a) => (
+            <Ask key={a.id} ask={a} folder={folder} answer={(x) => answer(a, x)} />
+          ))}
+          {thread.state === "working" && (
+            <p className="row soft small" style={{ gap: 8 }} role="status">
+              <Dot state="working" /> Working
+            </p>
+          )}
+        </div>
+      </Following>
+      <div className="bottom">
+        <Problem text={failed} />
+        <Composer
+          key={ask ? `ask-${ask.id}` : "message"}
+          label={!ask ? label : only ? "Or write another answer" : ask.kind === "plan" ? "Say what to change in the plan" : "Or say what to do instead"}
+          draft={`thread-${id}`}
+          send={(text) =>
+            !ask
+              ? call(`/threads/${id}/messages`, { text })
+              : only
+                ? answer(ask, { allow: true, answers: { [only.question]: text } })
+                : answer(ask, { allow: false, message: text })
+          }
+        >
+          {choices && <Choices {...thread} set={(change) => void act(() => call(`/threads/${id}`, change, "PATCH"))} />}
+          {(thread.state === "working" || thread.state === "asks") && (
+            <button type="button" className="button" onClick={() => void act(() => call(`/threads/${id}/stop`, {}))}>
+              Stop
+            </button>
+          )}
+        </Composer>
+      </div>
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type CanUseTool,
   getSessionMessages,
+  type Options,
   type PermissionResult,
   type PermissionUpdate,
   type Query,
@@ -30,7 +31,10 @@ type Open = {
   idle?: NodeJS.Timeout;
 };
 
-export type ThreadOptions = { claude?: () => string | null; env?: () => Record<string, string | undefined>; idleMs?: number };
+/** The conversation about a draft works in the draft's folder, and knows how factories are written. */
+export type DraftPlace = (draft: string) => { folder: string; options: Partial<Options> };
+
+export type ThreadOptions = { claude?: () => string | null; env?: () => Record<string, string | undefined>; idleMs?: number; draft?: DraftPlace };
 
 /** Runs one Claude Code session for each thread, and closes it when nobody has used it for a while. */
 export class Threads {
@@ -47,7 +51,7 @@ export class Threads {
     this.#store = store;
     this.#hub = hub;
     this.#changed = changed;
-    this.#options = { claude: findClaude, env: claudeEnv, idleMs: 10 * 60_000, ...options };
+    this.#options = { claude: findClaude, env: claudeEnv, idleMs: 10 * 60_000, draft: noDrafts, ...options };
     // Whatever was going on ended with the last app process.
     if (store.data.threads.some((t) => t.state === "working" || t.state === "asks"))
       store.update((d) => {
@@ -55,10 +59,11 @@ export class Threads {
       });
   }
 
-  async start(project: string, text: string, mode: Mode, model: string): Promise<Thread> {
+  /** `about` is a project's id, or a draft. */
+  async start(about: string | { draft: string }, text: string, mode: Mode, model: string): Promise<Thread> {
     const thread: Thread = {
       id: randomUUID(),
-      project,
+      ...(typeof about === "string" ? { project: about } : { project: "", draft: about.draft }),
       title: titleOf(text),
       mode,
       model,
@@ -200,6 +205,7 @@ export class Threads {
   }
 
   #folder(thread: Thread): string {
+    if (thread.draft) return this.#options.draft(thread.draft).folder;
     const project = this.#store.data.projects.find((p) => p.id === thread.project);
     if (!project) throw new Problem("This thread's project does not exist.", 404);
     if (!isFolder(project.folder)) throw new Problem(`The project's folder, ${project.folder}, is no longer there.`, 409);
@@ -224,7 +230,8 @@ export class Threads {
 
   /** The conversation so far, from Claude Code's own files. */
   async #read(id: string): Promise<Open> {
-    const root = this.#store.data.projects.find((p) => p.id === this.#thread(id).project)?.folder ?? "";
+    const thread = this.#thread(id);
+    const root = thread.draft ? this.#folder(thread) : (this.#store.data.projects.find((p) => p.id === thread.project)?.folder ?? "");
     const feed = new Feed(root);
     for (const message of await getSessionMessages(id)) feed.take(message);
     feed.settle();
@@ -258,6 +265,7 @@ export class Threads {
         systemPrompt: { type: "preset", preset: "claude_code" },
         settingSources: ["user", "project", "local"],
         includePartialMessages: true,
+        ...(thread.draft && this.#options.draft(thread.draft).options),
         canUseTool: this.#asker(thread.id, folder, open),
         stderr: (text) => (trouble = (trouble + text).slice(-2_000)),
       },
@@ -404,6 +412,9 @@ export class Threads {
   }
 }
 
+const noDrafts: DraftPlace = () => {
+  throw new Problem("This draft does not exist any more.", 404);
+};
 const hasResult = (content: unknown) => Array.isArray(content) && content.some((b) => b.type === "tool_result");
 const isPrinted = (content: unknown) => typeof content === "string" && content.includes("<local-command-std");
 
