@@ -84,6 +84,21 @@ test("cut-off work asks, and goes on in the same card", () => {
   expect(toStages(task, answered, config).map((s) => s.state)).toEqual(["done", "now"]);
 });
 
+test("work at its limit waits, and says what was allowed", () => {
+  const [task, seen] = at(activity.findIndex((e) => e.text === "Making the page.") + 1);
+  const run = task.runs.at(-1)?.id ?? "";
+  const limit = { on: "month" as const, limitUsd: 150, spentUsd: 151 };
+  const question = { id: "q", run, kind: "limit" as const, stage: "build", prompt: "", answers: ["raise", "stop"], openedAt: "", limit };
+  const paused = { ...task, limitUsd: 10, state: "BLOCKED" as const, questions: [...(task.questions ?? []), question] };
+  const event = (kind: string, more: object): Activity => ({ seq: 900 + seen.length, time: "", task: task.id, run, kind, ...more });
+  const asked = [...seen, event("limit_reached", { question: "q", stage: "build", reason: "limit", limit })];
+  expect(toWorkstream(paused, null)).toMatchObject({ state: "asks", limitUsd: 10, asks: [{ kind: "limit", limit }] });
+  expect(toStages(paused, asked, config).map((s) => s.state)).toEqual(["done", "waits"]);
+  expect(toItems(paused, asked, config).at(-1)).toMatchObject({ stage: "build", state: "waits" });
+  const answered = [...asked, event("answered", { question: "q", stage: "build", answer: "raise to $300.00", choice: "raise" })];
+  expect(toItems(task, answered, config).slice(-2)).toMatchObject([{ stage: "build", state: "now" }, { kind: "me", text: "Limit raised to $300" }]);
+});
+
 test("the answers a gate names become buttons", () => {
   expect(quoted("'approved' to merge, or 'changes' with what to change.")).toEqual(["approved", "changes"]);
   expect(quoted("Say what's wrong, and don't hold back.")).toEqual([]);

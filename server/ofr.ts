@@ -15,6 +15,7 @@ export type Question = {
   outputs?: string;
   note?: string;
   answers?: string[];
+  limit?: { on: "task" | "month"; limitUsd: number; spentUsd: number };
   openedAt: string;
   answer?: string;
 };
@@ -47,6 +48,7 @@ export type Task = {
   labels?: Record<string, string>;
   repos?: { owner: string; name: string }[];
   costUsd?: number;
+  limitUsd?: number;
 };
 export type FactoryView = { name: string; path: string; description?: string; workers: string[] };
 export type Stage = {
@@ -83,6 +85,9 @@ export class Ofr {
   }
   put<T>(path: string, body: unknown): Promise<T> {
     return this.#call("PUT", path, body);
+  }
+  patch<T>(path: string, body: unknown): Promise<T> {
+    return this.#call("PATCH", path, body);
   }
   delete<T>(path: string): Promise<T> {
     return this.#call("DELETE", path);
@@ -132,6 +137,13 @@ export class Ofr {
       req.end(body === undefined ? undefined : JSON.stringify(body));
     });
   }
+}
+
+/** For addresses that an older ofrd does not know: it answers those without words of its own. */
+export function tooOld(error: unknown): never {
+  if (error instanceof Problem && (error.status === 405 || (error.status === 404 && error.message.startsWith("Open Factory Runtime answered"))))
+    throw new Problem("This version of Open Factory Runtime is too old for this. Update it with ./install.sh.", 409);
+  throw error;
 }
 
 async function textOf(response: IncomingMessage): Promise<string> {

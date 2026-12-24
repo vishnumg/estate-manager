@@ -1,6 +1,5 @@
 import type { Project, SecretFor, SecretRow, SecretsView } from "../shared/types.ts";
-import { Problem } from "./errors.ts";
-import type { Ofr } from "./ofr.ts";
+import { type Ofr, tooOld } from "./ofr.ts";
 
 /** What ofrd says about the values it keeps, and about what each factory reads. Never a value. */
 export type Kept = { name: string; project?: string; factory?: string; setAt: string };
@@ -68,11 +67,4 @@ export const removeSecret = (ofr: Ofr, name: string, to: SecretFor) => ofr.delet
 function pathOf(name: string, to: SecretFor): string {
   const query = to.kind === "factory" ? `?factory=${encodeURIComponent(to.factory)}` : to.kind === "project" ? `?project=${encodeURIComponent(to.repo)}` : "";
   return `/secrets/${encodeURIComponent(name)}${query}`;
-}
-
-/** An ofrd that does not know the address answers without words of its own. */
-function tooOld(error: unknown): never {
-  if (error instanceof Problem && (error.status === 405 || (error.status === 404 && error.message.startsWith("Open Factory Runtime answered"))))
-    throw new Problem("This version of Open Factory Runtime cannot keep secrets. Update it with ./install.sh.", 409);
-  throw error;
 }

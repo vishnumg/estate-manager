@@ -3,6 +3,7 @@ import type { FeedItem, StageState, WorkAsk, WorkItem, WorkRun, Workstream, Work
 import { Feed } from "./feed.ts";
 import type { Activity, Config, Question, Run, Stage, Task } from "./ofr.ts";
 
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const words = (name: string) => name.replaceAll("-", " ").replaceAll("_", " ");
 
 export function toWorkstream(task: Task, project: string | null): Workstream {
@@ -18,6 +19,7 @@ export function toWorkstream(task: Task, project: string | null): Workstream {
     state,
     about: aboutOf(task, state),
     spentUsd: task.costUsd ?? task.runs.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
+    ...(task.limitUsd !== undefined && { limitUsd: task.limitUsd }),
     createdAt: task.createdAt,
     ...(task.finishedAt && { finishedAt: task.finishedAt }),
     updatedAt: task.finishedAt ?? open.at(-1)?.openedAt ?? task.createdAt,
@@ -64,6 +66,7 @@ function toAsk(q: Question): WorkAsk {
     ...(q.outputs && { hint: q.outputs.split("\n")[0] }),
     choices: q.answers?.length ? q.answers : quoted(q.outputs ?? ""),
     openedAt: q.openedAt,
+    ...(q.limit && { limit: q.limit }),
   };
 }
 
@@ -150,6 +153,9 @@ export function runFeed(events: Activity[]): FeedItem[] {
     else if (e.kind === "retry_asked") {
       note(String(e.reason), "error");
       feed.settle();
+    } else if (e.kind === "limit_reached") {
+      note(capital(String(e.reason)));
+      feed.settle();
     } else if (e.kind === "answered") note(`Answered: ${said(e)}`);
     else if (e.kind === "run_state") {
       if (e.reason) note(String(e.reason), "error");
@@ -162,6 +168,7 @@ export function runFeed(events: Activity[]): FeedItem[] {
 /** What a person answered. ofrd puts the choice in front of the words that came with it. */
 function said(e: Activity): string {
   const text = String(e.answer);
+  if (e.choice === "raise") return `Limit raised to $${(/[\d.]+/.exec(text)?.[0] ?? "").replace(/\.00$/, "")}`;
   if (e.choice !== "retry" && e.choice !== "stop") return text;
   const comment = text.slice(e.choice.length).replace(/^[\s:,.]+/, "");
   return [e.choice === "retry" ? "Try again" : "Stop here", comment].filter(Boolean).join(": ");
@@ -210,6 +217,7 @@ export function toItems(task: Task, activity: Activity[], config?: Config): Work
         break;
       case "gate_opened":
       case "decision_asked":
+      case "limit_reached":
         if (stage && !inline) stage.state = "waits";
         break;
       case "retry_asked":

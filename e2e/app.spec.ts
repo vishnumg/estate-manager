@@ -216,6 +216,55 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await expect(page.locator(".feed").getByText(/^Stopped/)).toBeVisible();
 });
 
+test("work that reaches its limit asks", async ({ page, world }) => {
+  test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
+  await world.startOfrd();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "small" }).click();
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("region", { name: "small" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Spending" }).click();
+  const row = page.getByRole("row", { name: /small/ });
+  await expect(row).toContainText("$150");
+  await page.getByRole("button", { name: "Change the limits of small" }).click();
+  await page.getByLabel("One workstream").fill("0");
+  await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  await page.getByLabel("One workstream").fill("$1");
+  await page.getByLabel("Each month").fill("");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(row).toContainText("None$1");
+
+  await page.getByRole("link", { name: "New workstream" }).click();
+  await expect(page.getByText("Stops and asks at $1.")).toBeVisible();
+  await page.getByLabel("What should it do?").fill("Draw a map\ncost: 2\nfinish: plan | | Draw a map");
+  await page.getByLabel("Value for MAP_TOKEN").fill("x");
+  await page.getByRole("button", { name: "Save and start" }).click();
+  const limit = page.getByRole("form", { name: "Spending limit" });
+  await expect(limit).toContainText("This has reached its $1 limit. Keep going?");
+  await expect(limit).toContainText("Spent $2.00.");
+  await look(page, "workstream-limit");
+  await page.getByRole("link", { name: "Inbox 1" }).click();
+  await expect(page.getByText("Draw a map has reached its $1 limit")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Raise to $3" })).toBeVisible();
+  await look(page, "inbox-limit");
+  await page.goBack();
+  await limit.getByLabel("New limit, in $").fill("1.5");
+  await expect(limit.getByRole("button", { name: "Raise" })).toBeDisabled();
+  await limit.getByLabel("New limit, in $").fill("10");
+  await limit.getByRole("button", { name: "Raise to $10" }).click();
+  await expect(page.locator(".feed").getByText("Limit raised to $10")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Question" })).toContainText("Approve this plan?");
+  await expect(page.locator(".talk > .side")).toContainText("$4.00 of $10");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Spending" }).click();
+  await expect(row).toContainText("$4.00");
+  await look(page, "spending");
+});
+
 test("a secret for one project", async ({ page, world }) => {
   test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
   execFileSync("git", ["init", "-q", world.project]);

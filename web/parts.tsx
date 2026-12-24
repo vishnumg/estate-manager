@@ -288,4 +288,6 @@ export function lasted(from: string, to: number | string): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 export const money = (usd: number) => `$${usd.toFixed(2)}`;
+/** A limit, without cents that are not there. */
+export const dollars = (usd: number) => `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

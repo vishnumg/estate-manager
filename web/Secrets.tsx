@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { AppState, Project, SecretFor, SecretRow, SecretsView } from "../shared/types.ts";
 import { call, useLive } from "./api.ts";
-import { Problem, Top, useAction } from "./parts.tsx";
+import { Problem, useAction } from "./parts.tsx";
 import { Link } from "./router.tsx";
+import { Tabs } from "./Settings.tsx";
 
 /** A pasted token often brings a line break. Keys of several lines need theirs. */
 export const tidy = (value: string) => (value.trim().includes("\n") ? value : value.trim());
@@ -166,16 +167,16 @@ function Change({ row, replace, removed }: { row: SecretRow; replace: () => void
   );
 }
 
-export function Settings({ state }: { state: AppState }) {
+export function Secrets({ state }: { state: AppState }) {
   const { rows, error, again } = useSecrets();
   const [editing, setEditing] = useState<SecretRow | "new" | null>(null);
   return (
     <>
-      <Top title="Settings" sub="Secrets">
+      <Tabs at="secrets">
         <button type="button" className="button main" disabled={state.ofr === "down" || editing === "new"} onClick={() => setEditing("new")}>
           Add a secret
         </button>
-      </Top>
+      </Tabs>
       {state.ofr === "down" && (
         <div className="banner">
           The factory runtime is not running, and it keeps the secrets. <Link to="/setup">Check this computer</Link>

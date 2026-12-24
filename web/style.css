@@ -212,3 +212,14 @@ a.line:hover { background: #0b0b0c; color: var(--text); }
   .side.inside { display: flex; width: auto; border: 0; border-top: 1px solid var(--line); padding: 18px 0; overflow: visible; }
   .me { max-width: 90%; }
 }
+
+/* Settings */
+.tabs { flex: none; display: flex; gap: 26px; padding: 0 28px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs a { display: flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--soft); border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs a[aria-current] { color: var(--text); border-color: var(--accent); }
+.figure { font-size: 34px; font-weight: 600; line-height: 1.5; }
+.bars { position: relative; display: flex; align-items: flex-end; height: 130px; flex: 1 1 300px; border-bottom: 1px solid var(--line); }
+.bars > button { flex: 1; height: 100%; padding: 0 3px; display: flex; align-items: flex-end; justify-content: center; background: none; border: 0; cursor: default; }
+.bars > button > span { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: #5a5a60; }
+.bars > button:hover > span, .bars > button:focus-visible > span { background: var(--accent); }
+@media (max-width: 760px) { .tabs { padding: 0 16px; } }

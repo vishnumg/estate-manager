@@ -79,7 +79,11 @@ export type WorkAsk = {
   hint?: string;
   choices: string[];
   openedAt: string;
+  limit?: SpendingLimit;
 };
+
+/** A limit that was reached: of this workstream, or of its factory for the month. */
+export type SpendingLimit = { on: "task" | "month"; limitUsd: number; spentUsd: number };
 
 export type Workstream = {
   id: string;
@@ -91,6 +95,8 @@ export type Workstream = {
   /** The stage it is in, or why it ended. */
   about: string;
   spentUsd: number;
+  /** Where it stops and asks. */
+  limitUsd?: number;
   createdAt: string;
   finishedAt?: string;
   /** When it last asked, delivered or ended, or else when it started. */
@@ -179,8 +185,11 @@ export type SecretRow = {
   error?: string;
 };
 export type SecretsView = { rows: SecretRow[] };
-export type FactoryCheck = { ready: boolean; missing: SecretNeed[] };
-export type WorkAnswer = { choice?: string; text?: string };
+export type FactoryCheck = { ready: boolean; missing: SecretNeed[]; /** What one workstream may spend; null without a limit. */ taskLimitUsd?: number | null };
+/** What a factory may spend before it asks. Null is no limit. */
+export type Limits = { taskLimitUsd: number | null; monthLimitUsd: number | null };
+export type FactorySpending = Limits & { factory: string; monthSpentUsd: number };
+export type WorkAnswer = { choice?: string; text?: string; /** With "raise". */ limitUsd?: number };
 
 export type SetupCheck = {
   id: "docker" | "ofr" | "claude" | "github";

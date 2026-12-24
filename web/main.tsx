@@ -6,7 +6,8 @@ import { Factories } from "./Factories.tsx";
 import { Home, ProjectSettings } from "./Home.tsx";
 import { useAlerts } from "./alerts.tsx";
 import { Inbox } from "./Inbox.tsx";
-import { Settings } from "./Secrets.tsx";
+import { Secrets } from "./Secrets.tsx";
+import { Spending } from "./Spending.tsx";
 import { Runs } from "./Runs.tsx";
 import { NewProject, Setup } from "./Start.tsx";
 import { NewThread, ThreadScreen } from "./Threads.tsx";
@@ -56,7 +57,7 @@ function App() {
       ) : first === "runs" ? (
         <Runs state={state} />
       ) : first === "settings" ? (
-        <Settings state={state} />
+        id === "spending" ? <Spending state={state} /> : <Secrets state={state} />
       ) : first === "w" && id && kind === "r" ? (
         <RunScreen work={id} id={thing} key={thing} />
       ) : first === "w" && id ? (

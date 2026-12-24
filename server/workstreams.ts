@@ -1,8 +1,9 @@
 import { userInfo } from "node:os";
-import type { Factory, FactoryCheck, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
+import type { Factory, FactoryCheck, FactorySpending, Limits, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Hub } from "./hub.ts";
 import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
+import { tooOld } from "./ofr.ts";
 import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
 import { pullRequests, runFeed, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
@@ -88,11 +89,15 @@ export class Workstreams {
   /** What the factory lacks to work on the project. */
   async check(factory: string, project: string): Promise<FactoryCheck> {
     type Missing = { names: string[]; role: NonNullable<Need["role"]>; required: boolean; workers?: string[]; error?: string };
+    // An older ofrd has no limits, and can start all the same.
+    const settings = this.#ofr.get<Limits>(`/factories/${encodeURIComponent(factory)}/settings`).catch(() => undefined);
     const answer = await this.#ofr.post<{ ready: boolean; missing: Missing[] }>(`/factories/${encodeURIComponent(factory)}/check`, {
       repos: this.#repos(this.#project(project)),
     });
+    const limits = await settings;
     return {
       ready: answer.ready,
+      ...(limits && { taskLimitUsd: limits.taskLimitUsd }),
       missing: answer.missing.map((m) => ({
         names: m.names,
         login: m.role === "harnessLogin",
@@ -145,7 +150,7 @@ export class Workstreams {
     // Buttons that the app read from a gate's text are words to ofrd.
     const own = answer.choice !== undefined && !!q.answers?.includes(answer.choice);
     await this.#ofr.post(`${path}/questions/${encodeURIComponent(q.id)}`, {
-      ...(own ? { choice: answer.choice, ...(text && { answer: text }) } : { answer: [answer.choice, text].filter(Boolean).join(": ") }),
+      ...(own ? { choice: answer.choice, ...(text && { answer: text }), ...(answer.limitUsd !== undefined && { limitUsd: answer.limitUsd }) } : { answer: [answer.choice, text].filter(Boolean).join(": ") }),
       by: me(),
     });
     await this.refresh();
@@ -159,6 +164,20 @@ export class Workstreams {
     if (work.state === "done") await this.#ofr.post(`${path}/end`, { by: me() });
     else await this.#ofr.delete(path);
     await this.refresh();
+  }
+
+  /** What each factory has spent this month, and may spend. */
+  spending(): Promise<FactorySpending[]> {
+    return Promise.all(
+      this.factories.map(async ({ name }) => ({
+        ...(await this.#ofr.get<Omit<FactorySpending, "factory">>(`/factories/${encodeURIComponent(name)}/settings`).catch(tooOld)),
+        factory: name,
+      })),
+    );
+  }
+
+  async setLimits(factory: string, limits: Limits): Promise<void> {
+    await this.#ofr.patch(`/factories/${encodeURIComponent(factory)}/settings`, limits).catch(tooOld);
   }
 
   async addFactory(path: string): Promise<void> {

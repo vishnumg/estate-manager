@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
-import type { AppState, Thread, Workstream } from "../shared/types.ts";
+import type { AppState, SpendingLimit, Thread, Workstream } from "../shared/types.ts";
 import { AlertsSwitch } from "./alerts.tsx";
 import { call } from "./api.ts";
-import { ago, Dot, Problem, Top, useAction, useNow } from "./parts.tsx";
+import { ago, dollars, Dot, Problem, Top, useAction, useNow } from "./parts.tsx";
 import { Link } from "./router.tsx";
 import { answerSays, isWork, linkTo, needsYou } from "./Sidebar.tsx";
+
+/** As much again as the limit was, and above what is spent already. */
+export const raised = ({ limitUsd, spentUsd }: SpendingLimit) => Math.ceil(Math.max(limitUsd * 2, spentUsd * 1.5));
 
 /** What a thing asks, as one line. */
 export function asks(item: Thread | Workstream): string {
   if (!isWork(item)) return item.ask?.kind === "command" ? `${item.waits}?` : (item.waits ?? item.title);
   const ask = item.asks[0];
+  if (ask?.limit) return `${ask.limit.on === "month" ? `${item.factory} has` : `${item.title} has`} reached its ${dollars(ask.limit.limitUsd)} limit${ask.limit.on === "month" ? " for this month" : ""}`;
   return !ask || ask.kind === "retry" ? `${item.title} was interrupted` : ask.prompt;
 }
 
@@ -22,6 +26,10 @@ function quick(item: Thread | Workstream): { says: string; path: string; body: u
   const ask = item.asks[0];
   const choice = ask?.choices[0];
   if (!ask || !choice || item.asks.length > 1) return undefined;
+  if (ask.limit) {
+    const limitUsd = raised(ask.limit);
+    return { says: `Raise to ${dollars(limitUsd)}`, path: `/workstreams/${item.id}/asks/${encodeURIComponent(ask.id)}`, body: { choice, limitUsd } };
+  }
   return { says: answerSays(choice), path: `/workstreams/${item.id}/asks/${encodeURIComponent(ask.id)}`, body: { choice } };
 }
 

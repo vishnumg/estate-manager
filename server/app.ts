@@ -33,6 +33,7 @@ const secretFor = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("factory"), factory: short.min(1) }),
   z.object({ kind: z.literal("project"), repo: short.min(1) }),
 ]);
+const usd = z.number().positive("a limit is more than $0").max(1e6).nullable();
 const bodies = {
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
   noSecret: z.object({ for: secretFor }),
@@ -51,7 +52,8 @@ const bodies = {
     message: words.optional(),
   }),
   work: z.object({ factory: short, project: short, prompt: words, key: z.string().min(8).max(100) }),
-  workAnswer: z.object({ choice: short.optional(), text: words.optional() }),
+  workAnswer: z.object({ choice: short.optional(), text: words.optional(), limitUsd: z.number().positive().max(1e6).optional() }),
+  limits: z.object({ taskLimitUsd: usd, monthLimitUsd: usd }),
   again: z.object({ key: z.string().min(8).max(100) }),
   seen: z.object({ id: short.optional() }),
   factory: z.object({ path: z.string().min(1).max(4096) }),
@@ -207,6 +209,12 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     return c.body(null, 204);
   });
   api.get("/factories/:name/check", async (c) => c.json(await work.check(c.req.param("name"), c.req.query("project") ?? "")));
+
+  api.get("/spending", async (c) => c.json(await work.spending()));
+  api.put("/factories/:name/limits", async (c) => {
+    await work.setLimits(c.req.param("name"), await read(c, bodies.limits));
+    return c.body(null, 204);
+  });
 
   api.get("/secrets", async (c) => c.json(await readSecrets(ofr, work.factories.map((f) => f.name), store.data.projects)));
   api.put("/secrets/:name", async (c) => {

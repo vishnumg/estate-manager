@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { AppState, FactoryCheck, FeedItem, Project, RunDetail, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
+import type { AppState, FactoryCheck, FeedItem, Project, RunDetail, SpendingLimit, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { call, useEvents, useLive, useSeen } from "./api.ts";
-import { ago, capital, clock, Composer, Dot, FeedView, Following, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
+import { ago, capital, clock, Composer, Dot, FeedView, Following, dollars, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
+import { raised } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
 import { SecretValue, tidy } from "./Secrets.tsx";
 import { answerSays, linkTo } from "./Sidebar.tsx";
@@ -113,6 +114,7 @@ export function NewWorkstream({ state, project }: { state: AppState; project: Pr
               <div className="row wrap">
                 <span className="soft small grow">
                   {project.repo ? `Works on ${project.repo} on GitHub.` : "This project is not on GitHub, so the factory starts without its files."}{" "}
+                  {check?.taskLimitUsd != null && `Stops and asks at ${dollars(check.taskLimitUsd)}.`}{" "}
                   <Link to="/factories">Add a factory</Link>
                 </span>
                 <button type="submit" className="button main" disabled={busy || !prompt.trim() || lacks || state.ofr === "down"}>
@@ -223,7 +225,10 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
           </>
         )}
         <dt>Spent</dt>
-        <dd>{money(w.spentUsd)}</dd>
+        <dd>
+          {money(w.spentUsd)}
+          {w.limitUsd !== undefined && ` of ${dollars(w.limitUsd)}`}
+        </dd>
       </dl>
       <div>
         <h2>Runs</h2>
@@ -281,7 +286,9 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
                   </div>
                 </section>
               )}
-              {w.asks.map((a) => (a.kind === "retry" ? (
+              {w.asks.map((a) => (a.limit ? (
+                <LimitReached key={a.id} limit={a.limit} factory={w.factory} answer={(x) => post(`asks/${a.id}`, x)} />
+              ) : a.kind === "retry" ? (
                 <CutOff key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
               ) : (
                 <Ask key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
@@ -396,6 +403,42 @@ function Outputs({ text }: { text: string }) {
   );
 }
 
+
+/** Work that waits because it, or its factory this month, has spent its limit. */
+function LimitReached({ limit, factory, answer }: { limit: SpendingLimit; factory: string; answer: (a: WorkAnswer) => Promise<unknown> }) {
+  const [text, setText] = useState(String(raised(limit)));
+  const { busy, error, act } = useAction();
+  const next = Number(text.replace(/^\s*\$/, "") || NaN);
+  const month = limit.on === "month";
+  return (
+    <form
+      className="card asks"
+      aria-label="Spending limit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void act(() => answer({ choice: "raise", limitUsd: next }));
+      }}
+    >
+      <h2>{month ? `${factory} has reached its ${dollars(limit.limitUsd)} limit for this month. Keep going?` : `This has reached its ${dollars(limit.limitUsd)} limit. Keep going?`}</h2>
+      <p className="soft">
+        Spent {money(limit.spentUsd)}. {month && `A new limit holds for all of ${factory}'s work. `}If you stop, what it has already pushed stays.
+      </p>
+      <div className="row wrap" style={{ alignItems: "flex-end" }}>
+        <label className="field" style={{ width: 130 }}>
+          New limit, in $
+          <input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <button type="submit" className="button main" disabled={busy || !(next > limit.spentUsd)}>
+          {next > limit.spentUsd ? `Raise to ${dollars(next)}` : "Raise"}
+        </button>
+        <button type="button" className="button" disabled={busy} onClick={() => void act(() => answer({ choice: "stop" }))}>
+          Stop here
+        </button>
+      </div>
+      <Problem text={error} />
+    </form>
+  );
+}
 
 /** Work that stopped before its end. ofrd says why, and goes on only when told to. */
 function CutOff({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise<unknown> }) {
