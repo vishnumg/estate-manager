@@ -189,7 +189,7 @@ export function Spending({ state }: { state: AppState }) {
                 </div>
               </section>
               <p className="soft small">
-                Amounts are what Claude Code reports at API prices. With a Claude subscription they show use, not a bill. Threads are not counted.
+                Amounts are what Claude Code reports at API prices. With a Claude subscription they show use, not a bill. Threads are not counted, and neither are agents that report no cost, such as Codex and Gemini.
               </p>
             </>
           )}
