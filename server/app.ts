@@ -6,7 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { AppEvent, AppState, Project } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
-import { fire, listFiles, readFactory, readFile, readStarts, saveFiles } from "./factories.ts";
+import { fire, listFiles, readFactory, readFile, readStarts, saveFiles, setUpdates, update } from "./factories.ts";
 import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
 import { guard } from "./guard.ts";
 import { Hub } from "./hub.ts";
@@ -59,7 +59,8 @@ const bodies = {
   again: z.object({ key: z.string().min(8).max(100) }),
   seen: z.object({ id: short.optional() }),
   files: z.object({ files: z.array(z.object({ path: z.string().min(1).max(4096), text: z.string().max(2_000_000), base: short })).min(1).max(200) }),
-  factory: z.object({ path: z.string().min(1).max(4096) }),
+  factory: z.union([z.object({ path: z.string().min(1).max(4096) }), z.object({ github: z.string().min(1).max(1000) })]),
+  updates: z.object({ on: z.boolean() }),
 };
 
 /** The app's server: every route, behind the guard. */
@@ -204,7 +205,18 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
   });
 
   api.post("/factories", async (c) => {
-    await work.addFactory((await read(c, bodies.factory)).path);
+    return c.json(await work.addFactory(await read(c, bodies.factory)), 201);
+  });
+  api.post("/factories/:name/update", async (c) => {
+    // Also after a failure: it is shown with the factory.
+    await update(ofr, c.req.param("name")).finally(() => {
+      work.forget();
+      return work.refresh();
+    });
+    return c.body(null, 204);
+  });
+  api.put("/factories/:name/updates", async (c) => {
+    await setUpdates(ofr, c.req.param("name"), (await read(c, bodies.updates)).on);
     return c.body(null, 204);
   });
   api.delete("/factories/:name", async (c) => {

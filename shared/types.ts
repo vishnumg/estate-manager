@@ -162,7 +162,22 @@ export type Delivered = {
 
 export type RunDetail = { workstream: Workstream; run: WorkRun; model?: string; feed: FeedItem[] };
 
-export type Factory = { name: string; path: string; description: string; workers: number };
+export type Factory = {
+  name: string;
+  path: string;
+  description: string;
+  workers: number;
+  /** Where on GitHub it is from. Its files are only a copy then. */
+  github?: {
+    repo: string;
+    folder: string;
+    branch: string;
+    /** A version that is not in use yet. */
+    newCommit?: string;
+    /** Why the last check or update did not work. */
+    problem?: { text: string; /** It is GitHub that did not answer, not a version that is wrong. */ unread: boolean };
+  };
+};
 
 /** One factory, as its files describe it. */
 export type FactoryPage = {
@@ -178,6 +193,8 @@ export type FactoryPage = {
   secrets: { name: string; state: "set" | "missing" | "unreadable" }[];
   network: { reach: "any" | "listed" | "except"; hosts: string[] };
   spending?: FactorySpending;
+  /** Whether new versions from GitHub are used by themselves. */
+  updates: boolean;
 };
 export type FactoryStage = {
   id: string;

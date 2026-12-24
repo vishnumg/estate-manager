@@ -1,14 +1,12 @@
 import { useState } from "react";
-import type { AppState } from "../shared/types.ts";
+import type { AppState, Factory } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { Problem, Top, useAction } from "./parts.tsx";
 import { FolderPicker } from "./Start.tsx";
-import { Link } from "./router.tsx";
+import { go, Link } from "./router.tsx";
 
 export function Factories({ state }: { state: AppState }) {
   const [adding, setAdding] = useState(false);
-  const [path, setPath] = useState("");
-  const { busy, error, act } = useAction();
   const down = state.ofr === "down";
   return (
     <>
@@ -24,29 +22,7 @@ export function Factories({ state }: { state: AppState }) {
       )}
       <div className="scroll">
         <div className="page">
-          {adding && (
-            <form
-              className="card"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void act(() => call("/factories", { path })).then((ok) => ok && setAdding(false));
-              }}
-            >
-              <h2>Add a factory from a folder</h2>
-              <p className="soft">Choose the folder that holds factory.yaml. Changes to its files are used from the next workstream on.</p>
-              <FolderPicker value="" pick={setPath} />
-              <Problem text={error} />
-              <div className="row">
-                <span className="grow" />
-                <button type="button" className="button" onClick={() => setAdding(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="button main" disabled={busy || !path}>
-                  {busy ? "Checking" : "Add factory"}
-                </button>
-              </div>
-            </form>
-          )}
+          {adding && <Add cancel={() => setAdding(false)} />}
           {state.factories.length === 0 && !adding && (
             <p className="soft">{down ? "Your factories show here when the runtime is back." : "None yet. A factory is a folder with Open Factory Spec files."}</p>
           )}
@@ -64,12 +40,68 @@ export function Factories({ state }: { state: AppState }) {
                   </span>
                 </div>
                 {f.description && <p>{f.description}</p>}
-                <p className="soft mono" style={{ overflowWrap: "anywhere" }}>{f.path}</p>
+                <p className="soft mono" style={{ overflowWrap: "anywhere" }}>{placeOf(f)}</p>
+                {f.github?.problem ? <p className="small bad">{f.github.problem.unread ? "GitHub could not be read" : "Its newest version cannot be used"}</p> : f.github?.newCommit && <p className="small can-ask">A new version is waiting</p>}
               </section>
             );
           })}
         </div>
       </div>
     </>
+  );
+}
+
+export const placeOf = (f: Factory) => (f.github ? [f.github.repo, f.github.folder].filter(Boolean).join("/") : f.path);
+
+function Add({ cancel }: { cancel: () => void }) {
+  const [way, setWay] = useState<"github" | "folder">("github");
+  const [github, setGithub] = useState("");
+  const [path, setPath] = useState("");
+  const { busy, error, act } = useAction();
+  return (
+    <form
+      className="card"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void act(async () => {
+          const added = await call<Factory>("/factories", way === "github" ? { github } : { path });
+          go(`/factories/${encodeURIComponent(added.name)}`);
+        });
+      }}
+    >
+      <h2>Add a factory</h2>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <button type="button" className="button grow" aria-pressed={way === "github"} onClick={() => setWay("github")}>
+          From GitHub
+        </button>
+        <button type="button" className="button grow" aria-pressed={way === "folder"} onClick={() => setWay("folder")}>
+          Folder on this computer
+        </button>
+      </div>
+      {way === "github" ? (
+        <label className="field">
+          Repository and folder
+          <input value={github} onChange={(e) => setGithub(e.target.value)} placeholder="owner/name/folder" autoFocus autoCapitalize="none" spellCheck={false} />
+          <span className="small">
+            The folder&apos;s address on GitHub works too. New versions are used by themselves. Whoever can change that folder decides what the factory does, so add only those you trust.
+          </span>
+        </label>
+      ) : (
+        <>
+          <p className="soft small">Choose the folder that holds factory.yaml. Changes to its files are used from the next workstream on.</p>
+          <FolderPicker value="" pick={setPath} />
+        </>
+      )}
+      <Problem text={error} />
+      <div className="row">
+        <span className="grow" />
+        <button type="button" className="button" onClick={cancel}>
+          Cancel
+        </button>
+        <button type="submit" className="button main" disabled={busy || !(way === "github" ? github.trim() : path)}>
+          {busy ? "Checking" : "Add factory"}
+        </button>
+      </div>
+    </form>
   );
 }

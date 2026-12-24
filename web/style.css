@@ -45,6 +45,7 @@ button { cursor: pointer; }
 }
 .button:hover { background: var(--raised); color: var(--text); }
 .button.main { background: var(--button); border-color: var(--button); color: #fff; }
+.button.grow { flex: 1 0 auto; }
 .button.main:hover { background: #7d47e4; }
 .button:disabled { opacity: 0.5; cursor: default; }
 .button[aria-pressed="true"], .pick[aria-pressed="true"] { border-color: var(--accent); background: var(--picked); }

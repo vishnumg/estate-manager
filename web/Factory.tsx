@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { scheduleSays } from "../shared/schedule.ts";
-import type { AppState, Automation, FactoryFile, FactoryFileText, FactoryPage, FactoryStage, Project, StartsView } from "../shared/types.ts";
+import type { AppState, Automation, Factory, FactoryFile, FactoryFileText, FactoryPage, FactoryStage, Project, StartsView } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { ago, dollars, Dot, money, Problem, Top, useAction, useNow } from "./parts.tsx";
+import { placeOf } from "./Factories.tsx";
 import { go, Link } from "./router.tsx";
 import { linkTo } from "./Sidebar.tsx";
 
@@ -28,7 +29,7 @@ export function FactoryScreen({ state, project, name, tab, file }: { state: AppS
     );
   return (
     <>
-      <Top title={name} sub={factory.path}>
+      <Top title={name} sub={placeOf(factory)}>
         {project && (
           <Link to={`/p/${project.id}/new-workstream`} className="button main" onClick={() => localStorage.setItem("estate-manager-factory", name)}>
             Start a workstream
@@ -47,7 +48,7 @@ export function FactoryScreen({ state, project, name, tab, file }: { state: AppS
           The factory runtime is not running. <Link to="/setup">Check this computer</Link>
         </div>
       )}
-      {tab === "files" ? <Files state={state} name={name} file={file} /> : tab === "starts" ? <Starts state={state} name={name} /> : <Overview state={state} name={name} />}
+      {tab === "files" ? <Files state={state} factory={factory} file={file} /> : tab === "starts" ? <Starts state={state} name={name} /> : <Overview state={state} name={name} />}
     </>
   );
 }
@@ -69,9 +70,9 @@ function useRead<T>(path: string, deps: unknown[]): { found: T | null; error: st
 }
 
 function Overview({ state, name }: { state: AppState; name: string }) {
-  const { found, error } = useRead<FactoryPage>(`/factories/${encodeURIComponent(name)}`, [state.ofr, JSON.stringify(state.factories)]);
+  const { found, error, read } = useRead<FactoryPage>(`/factories/${encodeURIComponent(name)}`, [state.ofr, JSON.stringify(state.factories)]);
   if (!found) return <div className="middle">{state.ofr === "up" && <Problem text={error} />}</div>;
-  const { factory, stages, workers, scorers, secrets, network, spending, repos, commit } = found;
+  const { factory, stages, workers, scorers, secrets, network, spending, repos, commit, updates } = found;
   const usual = stages.filter((s) => !s.apart);
   const missing = secrets.filter((s) => s.state !== "set");
   return (
@@ -84,6 +85,7 @@ function Overview({ state, name }: { state: AppState; name: string }) {
             {commit ? `At commit ${commit.slice(0, 7)}. ` : ""}Workstreams in progress keep the version that they started with.
           </p>
         </div>
+        {factory.github && <FromGitHub name={name} github={factory.github} updates={updates} read={read} />}
         {missing.length > 0 && (
           <section className="card asks" aria-label="Missing secrets">
             <h2>{missing.length === 1 ? "A secret is missing" : `${missing.length} secrets are missing`}</h2>
@@ -199,6 +201,64 @@ function Overview({ state, name }: { state: AppState; name: string }) {
   );
 }
 
+/** Which version is in use, and how a newer one comes in. */
+function FromGitHub({ name, github, updates, read }: { name: string; github: NonNullable<Factory["github"]>; updates: boolean; read: () => Promise<void> }) {
+  const { busy, error, act } = useAction();
+  const [looked, setLooked] = useState(false);
+  const at = `/factories/${encodeURIComponent(name)}`;
+  return (
+    <section className={`card ${github.problem ? "cut" : github.newCommit ? "asks" : ""}`} aria-label="Version">
+      <h2>{github.problem ? (github.problem.unread ? "GitHub could not be read" : "The newest version cannot be used") : github.newCommit ? "A new version is waiting" : "From GitHub"}</h2>
+      <p className="soft">
+        {updates ? `Updates by itself when ${github.branch} changes.` : `Stays as it is until you update it from ${github.branch}.`}{" "}
+        <a href={onGitHub(github)} target="_blank" rel="noreferrer">
+          Open on GitHub
+        </a>
+      </p>
+      {github.problem && <pre className="error refused">{github.problem.text}</pre>}
+      <div className="row wrap">
+        <button
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={() =>
+            void act(async () => {
+              setLooked(false);
+              await call(`${at}/update`, {});
+              await read();
+              setLooked(true);
+            })
+          }
+        >
+          {busy ? "Looking" : github.newCommit ? "Update now" : "Look for a new version"}
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={() =>
+            void act(async () => {
+              await call(`${at}/updates`, { on: !updates }, "PUT");
+              await read();
+            })
+          }
+        >
+          {updates ? "Turn off automatic updates" : "Turn on automatic updates"}
+        </button>
+        {looked && !github.newCommit && !github.problem && (
+          <span className="soft small" role="status">
+            This is the newest version.
+          </span>
+        )}
+      </div>
+      {!github.problem && <Problem text={error} />}
+    </section>
+  );
+}
+
+const onGitHub = (g: NonNullable<Factory["github"]>, file = "") =>
+  `https://github.com/${g.repo}/${file ? "blob" : "tree"}/${[g.branch, g.folder, file].filter(Boolean).join("/").split("/").map(encodeURIComponent).join("/")}`;
+
 const Pair = ({ name, children }: { name: string; children: ReactNode }) => (
   <>
     <dt>{name}</dt>
@@ -248,7 +308,7 @@ function Remove({ name }: { name: string }) {
 /** Changed files of one factory that are not saved yet, by path. They outlive a reload, not the tab. */
 type Drafts = Record<string, { text: string; base: string }>;
 
-function Files({ state, name, file }: { state: AppState; name: string; file: string }) {
+function Files({ state, factory: { name, github }, file }: { state: AppState; factory: Factory; file: string }) {
   const key = `factory-files-${name}`;
   const at = `/factories/${encodeURIComponent(name)}`;
   const { found: files, error } = useRead<FactoryFile[]>(`${at}/files`, [state.ofr]);
@@ -330,11 +390,19 @@ function Files({ state, name, file }: { state: AppState; name: string; file: str
             spellCheck={false}
             autoCapitalize="off"
             value={text}
-            readOnly={!shown || busy}
+            readOnly={!shown || busy || !!github}
             onChange={(e) => edit(e.target.value)}
           />
         )}
         {refused && <pre className="error refused" role="alert">{refused}</pre>}
+        {github ? (
+          <p className="soft small">
+            These files come from GitHub, so they change there.{" "}
+            <a href={onGitHub(github, path)} target="_blank" rel="noreferrer">
+              Open this file on GitHub
+            </a>
+          </p>
+        ) : (
         <div className="row wrap">
           <span className="soft small grow" role="status">
             {changed.length > 0
@@ -352,6 +420,7 @@ function Files({ state, name, file }: { state: AppState; name: string; file: str
             {busy ? "Checking" : changed.length > 1 ? `Save ${changed.length} files` : "Save"}
           </button>
         </div>
+        )}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { githubPlace } from "../shared/github.ts";
 import { scheduleSays } from "../shared/schedule.ts";
 import { describe as page, toArrival, toFactoryStages } from "./factories.ts";
 import type { Config } from "./ofr.ts";
@@ -53,6 +54,14 @@ test("schedules in the reader's time", () => {
   expect(says("0 20 * * 0", "2026-12-27T20:00:00Z")).toBe("Every Monday, 1:30 AM");
   expect(says("0 1 * * *", "2026-12-25T01:00:00Z")).toBe("Every day, 6:30 AM");
   expect(says("*/5 * * * *", "2026-12-25T01:00:00Z")).toBe("Schedule */5 * * * *, in UTC");
+});
+
+test("places on GitHub", () => {
+  expect(githubPlace(" some-one/factories/maps@next ")).toEqual({ repo: "some-one/factories", folder: "maps", branch: "next" });
+  expect(githubPlace("some-one/maps")).toEqual({ repo: "some-one/maps" });
+  expect(githubPlace("https://github.com/some-one/maps.git")).toEqual({ repo: "some-one/maps" });
+  expect(githubPlace("https://github.com/some-one/factories/tree/main/a/maps?tab=readme")).toEqual({ repo: "some-one/factories", folder: "a/maps", branch: "main" });
+  expect(githubPlace("github.com/some-one/factories/blob/main/maps/factory.yaml")).toEqual({ repo: "some-one/factories", folder: "maps", branch: "main" });
 });
 
 test("what arrived", () => {

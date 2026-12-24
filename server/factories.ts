@@ -1,5 +1,5 @@
 import { userInfo } from "node:os";
-import type { Arrival, Automation, FactoryFile, FactoryFileText, FactoryPage, FactorySpending, FactoryStage, StartsView } from "../shared/types.ts";
+import type { Arrival, Automation, Factory, FactoryFile, FactoryFileText, FactoryPage, FactorySpending, FactoryStage, StartsView } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Config, FactoryView, NetworkPolicy, Ofr, Stage, Task } from "./ofr.ts";
 import type { Need } from "./secrets.ts";
@@ -13,17 +13,44 @@ export async function readFactory(ofr: Ofr, name: string): Promise<FactoryPage> 
     ofr.get<Config>(`${at(name)}/config`),
     ofr.get<Need[]>(`${at(name)}/secrets`),
     // An older ofrd has no limits.
-    ofr.get<Omit<FactorySpending, "factory">>(`${at(name)}/settings`).catch(() => undefined),
+    ofr.get<Omit<FactorySpending, "factory"> & { autoUpdate?: boolean }>(`${at(name)}/settings`).catch(() => undefined),
   ]);
-  return { ...describe(view, config, needs), ...(spending && { spending: { ...spending, factory: name } }) };
+  return {
+    ...describe(view, config, needs),
+    ...(spending && { spending: { factory: name, monthSpentUsd: spending.monthSpentUsd, monthLimitUsd: spending.monthLimitUsd, taskLimitUsd: spending.taskLimitUsd } }),
+    updates: spending?.autoUpdate ?? true,
+  };
 }
 
-export function describe(view: FactoryView, config: Config, needs: Need[]): FactoryPage {
+export function toFactory(view: FactoryView): Factory {
+  const g = view.github;
+  return {
+    name: view.name,
+    path: view.path,
+    description: view.description ?? "",
+    workers: view.workers.length,
+    ...(g && {
+      github: {
+        repo: g.repo,
+        folder: g.folder ?? "",
+        branch: g.branch,
+        ...(g.newCommit && { newCommit: g.newCommit }),
+        ...(g.problem && { problem: { text: withoutCommand([g.problem.message, ...(g.problem.diagnostics ?? [])].join("\n")), unread: !g.problem.commit } }),
+      },
+    }),
+  };
+}
+
+/** Takes the newest version from GitHub now. */
+export const update = (ofr: Ofr, factory: string): Promise<FactoryView> => ofr.post<FactoryView>(`${at(factory)}/update`);
+export const setUpdates = (ofr: Ofr, factory: string, on: boolean): Promise<unknown> => ofr.patch(`${at(factory)}/settings`, { autoUpdate: on });
+
+export function describe(view: FactoryView, config: Config, needs: Need[]): Omit<FactoryPage, "updates"> {
   const { manifest, resolved } = config;
   const stages = toFactoryStages(config);
   const harness = (h: string) => ({ "claude-code": "Claude Code", codex: "Codex", gemini: "Gemini" })[h] ?? h;
   return {
-    factory: { name: view.name, path: view.path, description: view.description ?? "", workers: view.workers.length },
+    factory: toFactory(view),
     ...(view.commit && { commit: view.commit }),
     stages,
     workers: Object.entries(resolved.workers ?? {})
@@ -135,6 +162,9 @@ export const toArrival = (d: Delivery): Arrival => ({
 export const fire = (ofr: Ofr, factory: string, automation: string): Promise<Task> =>
   ofr.post<Task>(`${at(factory)}/automations/${encodeURIComponent(automation)}/fire`, { by: userInfo().username });
 
+/** The first line about a factory with errors names a command to run in a terminal. What is wrong comes after it. */
+const withoutCommand = (text: string, instead = "") => text.replace(/^the factory at .*\n/, instead);
+
 type FileView = { path: string; size: number; sha256: string };
 
 export const listFiles = async (ofr: Ofr, factory: string): Promise<FactoryFile[]> =>
@@ -149,7 +179,6 @@ export async function readFile(ofr: Ofr, factory: string, path: string): Promise
 export async function saveFiles(ofr: Ofr, factory: string, files: FactoryFileText[]): Promise<void> {
   const writes = files.map((f) => ({ path: f.path, content: f.text, base: f.base }));
   await ofr.post(`${at(factory)}/changes`, { writes, by: userInfo().username }).catch((e) => {
-    // Its first line names a command to run in a terminal. What is wrong comes after it.
-    throw e instanceof Problem ? new Problem(e.message.replace(/^the factory at .*\n/, "Not saved, because the factory would not work:\n"), e.status) : e;
+    throw e instanceof Problem ? new Problem(withoutCommand(e.message, "Not saved, because the factory would not work:\n"), e.status) : e;
   });
 }

@@ -59,7 +59,14 @@ export type Deliverable = {
   url?: string;
   deliveredAt: string;
 };
-export type FactoryView = { name: string; path: string; description?: string; workers: string[]; commit?: string };
+export type FactoryView = { name: string; path: string; description?: string; workers: string[]; commit?: string; github?: GitHubFactory };
+export type GitHubFactory = {
+  repo: string;
+  folder?: string;
+  branch: string;
+  newCommit?: string;
+  problem?: { commit?: string; message: string; diagnostics?: string[] };
+};
 export type Edge = { stage: string; when?: string };
 export type Stage = {
   worker?: string;

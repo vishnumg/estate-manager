@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -20,6 +20,8 @@ export class World {
   url = "";
   port = 0;
   model?: Awaited<ReturnType<typeof startModel>>;
+  /** What ofrd takes for github.com. */
+  readonly github = join(this.home, "github");
   /** What the app printed. */
   said = "";
   #app?: ChildProcess;
@@ -39,12 +41,10 @@ export class World {
   }
 
   async startApp(): Promise<void> {
-    // The person's own Claude and GitHub sign-ins must not leak into a test.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|GH_|GITHUB_|XDG_)/.test(k)));
     this.#app = spawn("node", ["server/main.ts", "--port", String(this.port)], {
       cwd: root,
       env: {
-        ...env,
+        ...ownEnv(),
         HOME: this.home,
         OFR_SOCKET: join(this.home, "ofrd.sock"),
         ANTHROPIC_BASE_URL: this.model?.url,
@@ -63,6 +63,19 @@ export class World {
   savedByApp = () => readFileSync(join(this.home, ".local/share/estate-manager/state.json"), "utf8");
   stopApp = () => end(this.#app, "SIGTERM");
 
+  /** Puts a folder in a repository of the stand-in for GitHub, as a new commit. */
+  pushToGitHub(repo: string, folder: string, from: string): void {
+    const work = join(this.github, `${repo}.git`);
+    const git = (...args: string[]) => execFileSync("git", ["-C", work, "-c", "user.name=Someone", "-c", "user.email=someone@example.com", ...args]);
+    if (!existsSync(work)) {
+      mkdirSync(work, { recursive: true });
+      git("init", "-q", "-b", "main");
+    }
+    cpSync(from, join(work, folder), { recursive: true });
+    git("add", "-A");
+    git("commit", "-q", "-m", "Change");
+  }
+
   async startOfrd(): Promise<void> {
     const socket = join(this.home, "ofrd.sock");
     const config = join(this.home, "ofrd.toml");
@@ -70,8 +83,14 @@ export class World {
       config,
       [`socket = "${socket}"`, `data_dir = "${this.home}/ofr"`, `claude_path = "${OFR}/stub-claude"`, `default_image = "ubuntu:24.04"`, "min_free_disk_gb = 0"].join("\n"),
     );
+    const gitconfig = join(this.home, "gitconfig");
+    writeFileSync(gitconfig, `[url "file://${this.github}/"]\n  insteadOf = https://github.com/\n`);
     this.#ofrd = spawn(join(OFR ?? "", "ofrd"), ["--config", config], {
-      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: "stub-login", RUST_LOG: "error" },
+      env: {
+        ...ownEnv(),
+        GIT_CONFIG_GLOBAL: gitconfig,
+        CLAUDE_CODE_OAUTH_TOKEN: "stub-login", RUST_LOG: "error",
+      },
       stdio: "ignore",
     });
     for (let i = 0; i < 100; i++) {
@@ -91,6 +110,9 @@ export class World {
     rmSync(this.home, { recursive: true, force: true, maxRetries: 3 });
   }
 }
+
+/** The person's own Claude and GitHub sign-ins must not leak into a test. */
+const ownEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|GH_|GITHUB_|XDG_)/.test(k)));
 
 async function end(child: ChildProcess | undefined, signal: NodeJS.Signals): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;

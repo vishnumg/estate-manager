@@ -5,6 +5,8 @@ import { Problem } from "./errors.ts";
 import type { Hub } from "./hub.ts";
 import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
 import { tooOld } from "./ofr.ts";
+import { githubPlace } from "../shared/github.ts";
+import { toFactory } from "./factories.ts";
 import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
 import { pullRequests, runFeed, shownAs, toDelivered, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
@@ -198,10 +200,16 @@ export class Workstreams {
     this.#configs.clear();
   }
 
-  async addFactory(path: string): Promise<void> {
-    await this.#ofr.post("/factories", { path });
+  async addFactory(from: { path: string } | { github: string }): Promise<Factory> {
+    const place = "github" in from ? { github: githubPlace(from.github) } : from;
+    const view = await this.#ofr.post<FactoryView>("/factories", place).catch((e) => {
+      if (e instanceof Problem && "github" in from && /missing field `path`/.test(e.message))
+        throw new Problem("This version of Open Factory Runtime is too old for factories from GitHub. Update it with ./install.sh.", 409);
+      throw e;
+    });
     this.forget();
     await this.refresh();
+    return toFactory(view);
   }
 
   async removeFactory(name: string): Promise<void> {
@@ -217,7 +225,7 @@ export class Workstreams {
       this.up = true;
       // Test runs of an improvement round are not somebody's work.
       this.#tasks = tasks.filter((t) => !t.trial);
-      this.factories = factories.map((f) => ({ name: f.name, path: f.path, description: f.description ?? "", workers: f.workers.length }));
+      this.factories = factories.map(toFactory);
       this.list = this.#tasks.map((t) => toWorkstream(t, this.#projectOf(t)));
     } catch (error) {
       // What was read last stays on the page, marked as old.

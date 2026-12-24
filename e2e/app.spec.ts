@@ -119,11 +119,14 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
 
   await page.getByRole("link", { name: "Factories" }).click();
   await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
   await page.getByRole("button", { name: "Add factory" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.getByRole("button", { name: "small" }).click();
   await expect(page.getByLabel("Folder", { exact: true })).toHaveValue(world.factory);
   await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("region", { name: "How work moves" })).toBeVisible();
+  await page.getByRole("link", { name: "Factories" }).click();
   await expect(page.getByRole("region", { name: "small" })).toContainText("Plans a change, asks, and makes it.");
   await look(page, "factories");
 
@@ -234,9 +237,10 @@ test("work that reaches its limit asks", async ({ page, world }) => {
   await addProject(page, world);
   await page.getByRole("link", { name: "Factories" }).click();
   await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
   await page.getByRole("button", { name: "small" }).click();
   await page.getByRole("button", { name: "Add factory" }).click();
-  await expect(page.getByRole("region", { name: "small" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "small" })).toBeVisible();
 
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Spending" }).click();
@@ -283,9 +287,9 @@ test("a factory: what it does, its files, and what starts it", async ({ page, wo
   await addProject(page, world);
   await page.getByRole("link", { name: "Factories" }).click();
   await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
   await page.getByRole("button", { name: "small" }).click();
   await page.getByRole("button", { name: "Add factory" }).click();
-  await page.getByRole("link", { name: "small" }).click();
   const moves = page.getByRole("region", { name: "How work moves" });
   await expect(moves.getByRole("listitem")).toHaveText(["planby plannercan ask you", "buildby builder", "tidyby builder"]);
   await expect(page.getByRole("region", { name: "Missing secrets" })).toContainText("MAP_TOKEN");
@@ -335,6 +339,47 @@ test("a factory: what it does, its files, and what starts it", async ({ page, wo
   await page.getByRole("button", { name: "Remove factory" }).click();
   await page.getByRole("button", { name: "Remove small" }).click();
   await expect(page.getByText("None yet. A factory is a folder")).toBeVisible();
+});
+
+test("a factory from GitHub and its new versions", async ({ page, world }) => {
+  test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
+  world.pushToGitHub("some-one/factories", "maps", world.factory);
+  await world.startOfrd();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByLabel("Repository and folder").fill("some-one/nothing");
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("alert")).toContainText("could not read some-one/nothing from GitHub");
+  await page.getByLabel("Repository and folder").fill("https://github.com/some-one/factories/tree/main/maps");
+  await look(page, "factory-add");
+  await page.getByRole("button", { name: "Add factory" }).click();
+  const version = page.getByRole("region", { name: "Version" });
+  await expect(version).toContainText("Updates by itself when main changes.");
+  await expect(version.getByRole("link")).toHaveAttribute("href", "https://github.com/some-one/factories/tree/main/maps");
+  await version.getByRole("button", { name: "Look for a new version" }).click();
+  await expect(version).toContainText("This is the newest version.");
+  await version.getByRole("button", { name: "Turn off automatic updates" }).click();
+  await expect(version).toContainText("Stays as it is until you update it from main.");
+
+  const yaml = `${world.factory}/factory.yaml`;
+  const good = readFileSync(yaml, "utf8");
+  writeFileSync(yaml, good.replace("worker: planner", "worker: nobody"));
+  world.pushToGitHub("some-one/factories", "maps", world.factory);
+  await version.getByRole("button", { name: "Look for a new version" }).click();
+  await expect(version).toContainText("The newest version cannot be used");
+  await expect(version).toContainText("no worker named `nobody`");
+  await look(page, "factory-github-problem");
+  writeFileSync(yaml, good.replace("Plans a change, asks, and makes it.", "Makes maps."));
+  world.pushToGitHub("some-one/factories", "maps", world.factory);
+  await version.getByRole("button", { name: /Look for a new version|Update now/ }).click();
+  await expect(page.getByText("Makes maps.")).toBeVisible();
+  await expect(version).toContainText("This is the newest version.");
+  await look(page, "factory-github");
+
+  await page.getByRole("navigation", { name: "Factory" }).getByRole("link", { name: "Files" }).click();
+  await expect(page.getByRole("textbox", { name: "factory.yaml" })).not.toBeEditable();
+  await expect(page.getByRole("link", { name: "Open this file on GitHub" })).toHaveAttribute("href", "https://github.com/some-one/factories/blob/main/maps/factory.yaml");
 });
 
 test("a secret for one project", async ({ page, world }) => {
