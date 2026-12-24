@@ -148,9 +148,17 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await page.getByRole("link", { name: "Estate Manager" }).click();
   await look(page, "project");
   await page.goBack();
-  await cut.getByRole("button", { name: "Start over" }).click();
+  await cut.getByLabel("Anything it should know?").fill("Take your time");
+  await cut.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".feed").getByText("Try again: Take your time")).toBeVisible();
+  await expect(cut).toHaveCount(0);
+  await expect(page.getByText("Now: build")).toBeVisible();
+  await world.killOfrd();
+  await world.startOfrd();
+  await cut.getByRole("button", { name: "Stop here" }).click();
+  await page.getByRole("button", { name: "Start over" }).click();
   await expect(ask).toContainText("Approve this plan?");
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.locator(".feed").getByText(/^Stopped/)).toBeVisible();
 });
 

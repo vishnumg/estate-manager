@@ -39,6 +39,8 @@ function stateOf(task: Task, open: Question[]): WorkState {
 
 function aboutOf(task: Task, state: WorkState): string {
   if (state === "interrupted" || state === "failed") {
+    const asked = task.questions?.find((q) => q.kind === "retry" && q.answer === undefined);
+    if (asked) return asked.prompt;
     const bad = cutOff(task) ?? task.runs.find((r) => r.state === "FAILED" || r.state === "ERROR");
     return bad?.reason ?? "";
   }
@@ -94,7 +96,9 @@ export function stageOrder(config?: Config): string[] {
 }
 
 export function toRuns(task: Task): WorkRun[] {
-  const waits = new Set((task.questions ?? []).filter((q) => q.answer === undefined).map((q) => q.run));
+  const open = (task.questions ?? []).filter((q) => q.answer === undefined);
+  const waits = new Set(open.map((q) => q.run));
+  const cut = new Set(open.filter((q) => q.kind === "retry").map((q) => q.run));
   const over = task.runs[0]?.finishedAt !== undefined;
   const delivered = (task.questions ?? []).some((q) => q.kind === "reply" && q.answer === undefined);
   const last = new Map(task.runs.filter((r) => r.parent).map((r) => [r.stage, r.id]));
@@ -102,7 +106,7 @@ export function toRuns(task: Task): WorkRun[] {
     id: r.id,
     worker: r.scorer ? `scorer ${r.scorer}` : r.worker,
     ...(r.stage && r.parent && !r.scorer && { stage: words(r.stage) }),
-    state: !r.parent && delivered ? "done" : runState(r, waits.has(r.id), over || (!!r.parent && !r.scorer && (r.stage !== task.stage || last.get(r.stage) !== r.id))),
+    state: cut.has(r.id) ? "interrupted" : !r.parent && delivered ? "done" : runState(r, waits.has(r.id), over || (!!r.parent && !r.scorer && (r.stage !== task.stage || last.get(r.stage) !== r.id))),
     ...(r.reason && { reason: r.reason }),
     spentUsd: r.costUsd ?? 0,
     startedAt: r.createdAt,
@@ -141,13 +145,24 @@ export function runFeed(events: Activity[]): FeedItem[] {
       if (e.exit_code !== 0) note(`${e.command} ended with ${e.exit_code}\n${e.output ?? ""}`.trim(), "error");
     } else if (e.kind === "notice") note(String(e.message));
     else if (e.kind === "egress_blocked") note(`Blocked: ${e.host} is not on the list of allowed hosts`, "error");
-    else if (e.kind === "answered") note(`Answered: ${e.answer}`);
+    else if (e.kind === "retry_asked") {
+      note(String(e.reason), "error");
+      feed.settle();
+    } else if (e.kind === "answered") note(`Answered: ${said(e)}`);
     else if (e.kind === "run_state") {
       if (e.reason) note(String(e.reason), "error");
       if (["SUCCEEDED", "FAILED", "ERROR", "CANCELLED"].includes(String(e.state))) feed.settle();
     }
   }
   return feed.items;
+}
+
+/** What a person answered. ofrd puts the choice in front of the words that came with it. */
+function said(e: Activity): string {
+  const text = String(e.answer);
+  if (e.choice !== "retry" && e.choice !== "stop") return text;
+  const comment = text.slice(e.choice.length).replace(/^[\s:,.]+/, "");
+  return [e.choice === "retry" ? "Try again" : "Stop here", comment].filter(Boolean).join(": ");
 }
 
 type StageItem = Extract<WorkItem, { kind: "stage" }>;
@@ -195,8 +210,18 @@ export function toItems(task: Task, activity: Activity[], config?: Config): Work
       case "decision_asked":
         if (stage && !inline) stage.state = "waits";
         break;
+      case "retry_asked":
+        if (stage && !inline && e.stage) {
+          stage.state = "cut";
+          stage.finishedAt = e.time;
+        }
+        break;
       case "answered":
-        if (e.gate || e.stage) items.push({ id: `a${e.seq}`, kind: "me", text: String(e.answer) });
+        if (e.gate || e.stage || e.choice) items.push({ id: `a${e.seq}`, kind: "me", text: said(e) });
+        if (e.choice === "retry" && e.stage && stage?.state === "cut") {
+          stage.state = "now";
+          delete stage.finishedAt;
+        }
         if (stage?.state === "waits") stage.state = "now";
         break;
       case "run_state": {
@@ -230,7 +255,7 @@ export function toItems(task: Task, activity: Activity[], config?: Config): Work
 }
 
 export function toStages(task: Task, activity: Activity[], config?: Config): { name: string; state: StageState }[] {
-  const waits = new Set((task.questions ?? []).filter((q) => q.answer === undefined).map((q) => q.stage));
+  const open = new Map((task.questions ?? []).filter((q) => q.answer === undefined).map((q) => [q.stage, q.kind]));
   const state = new Map<string, StageState>();
   for (const e of activity) {
     if (e.kind === "stage_started") state.set(String(e.stage), "now");
@@ -238,7 +263,7 @@ export function toStages(task: Task, activity: Activity[], config?: Config): { n
   }
   return stageOrder(config).map((name) => {
     let s = state.get(name) ?? "later";
-    if (s === "now" && waits.has(name)) s = "waits";
+    if (s === "now" && open.has(name)) s = open.get(name) === "retry" ? "cut" : "waits";
     if (s === "now" && task.finishedAt) s = "cut";
     return { name: words(config?.manifest.blueprint?.stages?.[name]?.displayName ?? name), state: s };
   });

@@ -261,9 +261,11 @@ export function WorkstreamScreen({ project, id }: { project: Project; id: string
                   </div>
                 </section>
               )}
-              {w.asks.map((a) => (
+              {w.asks.map((a) => (a.kind === "retry" ? (
+                <CutOff key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
+              ) : (
                 <Ask key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
-              ))}
+              )))}
               {over && (w.state === "interrupted" || w.state === "failed") && (
                 <section className="card cut" aria-label={w.state === "interrupted" ? "Interrupted" : "Failed"}>
                   <h2>{w.state === "interrupted" ? `Interrupted${cut?.stage ? ` during ${cut.stage}` : ""}` : "This did not work out"}</h2>
@@ -305,7 +307,7 @@ const when = (iso: string) =>
   new Date(iso).toDateString() === new Date().toDateString()
     ? clock(iso)
     : new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const runSays = (r: WorkRun) => (r.reason?.startsWith("interrupted") ? "interrupted" : r.state === "done" ? money(r.spentUsd) : { working: "working", waits: "waiting", failed: "failed", stopped: "stopped" }[r.state]);
+const runSays = (r: WorkRun) => (r.reason?.startsWith("interrupted") ? "interrupted" : r.state === "done" ? money(r.spentUsd) : { working: "working", waits: "waiting", interrupted: "interrupted", failed: "failed", stopped: "stopped" }[r.state]);
 
 function Item({ item, now, base }: { item: WorkItem; now: number; base: string }) {
   if (item.kind === "me") return <div className="me">{item.text}</div>;
@@ -374,19 +376,52 @@ function Outputs({ text }: { text: string }) {
   );
 }
 
-const LABELS: Record<string, string> = { approved: "Approve", changes: "Ask for changes", rejected: "Reject", retry: "Try again", stop: "Stop here" };
+const LABELS: Record<string, string> = { approved: "Approve", changes: "Ask for changes", rejected: "Reject" };
+
+/** Work that stopped before its end. ofrd says why, and goes on only when told to. */
+function CutOff({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise<unknown> }) {
+  const [text, setText] = useState("");
+  const { busy, error, act } = useAction();
+  const send = (choice: string) => void act(() => answer({ choice, ...(text.trim() && { text }) }));
+  return (
+    <section className="card cut" aria-label="Interrupted">
+      <h2>Interrupted{ask.stage && ` during ${ask.stage}`}</h2>
+      <p className="soft">
+        {ask.prompt.startsWith("interrupted") ? "The computer or the factory runtime stopped while this was working." : capital(ask.prompt)} Trying again goes on from
+        where it stopped.
+      </p>
+      <textarea
+        className="ask-text"
+        rows={2}
+        aria-label="Anything it should know? (optional)"
+        placeholder="Anything it should know? (optional)"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="row wrap">
+        <button type="button" className="button main" disabled={busy} onClick={() => send("retry")}>
+          Try again
+        </button>
+        <button type="button" className="button" disabled={busy} onClick={() => send("stop")}>
+          Stop here
+        </button>
+      </div>
+      <Problem text={error} />
+    </section>
+  );
+}
 
 function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise<unknown> }) {
   // Every answer but the first may need an explanation.
   const [explaining, setExplaining] = useState<string | null>(null);
   const [text, setText] = useState("");
   const { busy, error, act } = useAction();
-  const choices = ask.choices.length ? ask.choices : ask.kind === "retry" ? ["retry", "stop"] : [];
+  const choices = ask.choices;
   const [first, ...others] = choices;
   const send = (a: WorkAnswer) => void act(() => answer(a));
   const field = explaining !== null || !first;
   return (
-    <section className={`card ${ask.kind === "retry" ? "cut" : "asks"}`} aria-label="Question">
+    <section className="card asks" aria-label="Question">
       <div className="row wrap">
         <div className="grow" style={{ flexBasis: 300 }}>
           <div className={ask.prompt.length < 120 ? "ask-prompt" : ""}>
@@ -398,7 +433,7 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
         {explaining === null && first && (
           <div className="row wrap" style={{ gap: 10 }}>
             {others.map((c) => (
-              <button key={c} type="button" className="button" disabled={busy} onClick={() => (ask.kind === "retry" ? send({ choice: c }) : setExplaining(c))}>
+              <button key={c} type="button" className="button" disabled={busy} onClick={() => setExplaining(c)}>
                 {LABELS[c] ?? capital(c)}
               </button>
             ))}

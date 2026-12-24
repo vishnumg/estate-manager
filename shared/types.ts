@@ -102,7 +102,7 @@ export type WorkRun = {
   id: string;
   worker: string;
   stage?: string;
-  state: "working" | "waits" | "done" | "failed" | "stopped";
+  state: "working" | "waits" | "interrupted" | "done" | "failed" | "stopped";
   reason?: string;
   spentUsd: number;
   startedAt: string;

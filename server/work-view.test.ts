@@ -61,7 +61,27 @@ test("work that was cut off is interrupted, not failed", () => {
   const failed = { ...cut, runs: cut.runs.map((r) => ({ ...r, state: "FAILED" as const, reason: "no" })) };
   expect(toWorkstream(failed, null)).toMatchObject({ state: "failed", about: "no" });
   const retry = { id: "q", run: "r", kind: "retry" as const, stage: "build", prompt: "Try again?", openedAt: "" };
-  expect(toWorkstream({ ...done, questions: [retry] }, null).state).toBe("interrupted");
+  expect(toWorkstream({ ...done, questions: [retry] }, null)).toMatchObject({ state: "interrupted", about: "Try again?" });
+});
+
+test("cut-off work asks, and goes on in the same card", () => {
+  const [task, seen] = at(activity.findIndex((e) => e.text === "Making the page.") + 1);
+  const run = task.runs.at(-1)?.id ?? "";
+  const event = (kind: string, more: object): Activity => ({ seq: 900 + seen.length, time: "2026-12-24T20:20:00Z", task: task.id, run, kind, ...more });
+  const reason = "interrupted: ofrd stopped during this turn";
+  const question = { id: "q", run, kind: "retry" as const, stage: "build", prompt: reason, answers: ["retry", "stop"], openedAt: "" };
+  const cutOff = { ...task, state: "BLOCKED" as const, questions: [...(task.questions ?? []), question] };
+  const asked = [...seen, event("retry_asked", { question: "q", stage: "build", reason })];
+  expect(toWorkstream(cutOff, null).asks).toMatchObject([{ kind: "retry", choices: ["retry", "stop"] }]);
+  expect(toStages(cutOff, asked, config).map((s) => s.state)).toEqual(["done", "cut"]);
+  expect(toRuns(cutOff).at(-1)?.state).toBe("interrupted");
+  expect(toItems(cutOff, asked, config).at(-1)).toMatchObject({ stage: "build", state: "cut", latest: [{ text: "Making the page." }] });
+
+  const answered = [...asked, event("answered", { question: "q", stage: "build", answer: "retry use less", choice: "retry" })];
+  const items = toItems(task, answered, config);
+  expect(items.at(-1)).toMatchObject({ kind: "me", text: "Try again: use less" });
+  expect(items.at(-2)).toMatchObject({ stage: "build", state: "now" });
+  expect(toStages(task, answered, config).map((s) => s.state)).toEqual(["done", "now"]);
 });
 
 test("the answers a gate names become buttons", () => {
