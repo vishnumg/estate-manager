@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# estate-manager: start, stop and open Estate Manager.
+#
+#   estate-manager            open the app in a browser, signed in
+#   estate-manager link       print the address that signs a browser in
+#   estate-manager start | stop | restart | status | logs
+#   estate-manager run        run it in this terminal, on a computer without systemd
+#   estate-manager uninstall  remove the service and this command, and keep all data
+set -euo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+data="${ESTATE_MANAGER_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/estate-manager}"
+unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/estate-manager.service"
+port="${PORT:-8790}"
+
+die() { echo "estate-manager: $*" >&2; exit 1; }
+service() {
+  [ -f "$unit" ] || die "it is not installed as a service. Run it here with: estate-manager run"
+  systemctl --user "$@" estate-manager.service
+}
+answers() { curl -s -o /dev/null --max-time 2 "http://localhost:$port/"; }
+wait_up() {
+  for _ in $(seq 50); do answers && return 0; sleep 0.2; done
+  die "it did not start. See: estate-manager logs"
+}
+link() {
+  [ -f "$data/key" ] || die "it has not run yet. Start it with: estate-manager start"
+  echo "http://localhost:$port/?key=$(cat "$data/key")"
+}
+
+case "${1:-open}" in
+  open)
+    answers || { service start; wait_up; }
+    if command -v xdg-open >/dev/null; then xdg-open "$(link)" >/dev/null 2>&1 &
+    elif command -v open >/dev/null; then open "$(link)"
+    else link; fi
+    ;;
+  link) link ;;
+  start | restart) service "$1"; wait_up; echo "Estate Manager is running. Open it with: estate-manager" ;;
+  stop) service stop ;;
+  status) service status --no-pager ;;
+  logs) journalctl --user -u estate-manager -f ;;
+  run) cd "$here" && exec node server/main.ts --port "$port" ;;
+  uninstall)
+    if [ -f "$unit" ]; then
+      systemctl --user disable --now estate-manager.service || true
+      rm -f "$unit"
+      systemctl --user daemon-reload || true
+    fi
+    rm -f "$HOME/.local/bin/estate-manager"
+    echo "Removed. Your projects are untouched, and the app's own data is still in $data."
+    ;;
+  *) sed -n '2,9s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 1 ;;
+esac

@@ -1,0 +1,118 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test as base } from "@playwright/test";
+import { startModel } from "./model.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+/** A folder with ofrd and stub-claude, as `cargo build --release` leaves them. */
+export const OFR = process.env.OFR_BIN;
+
+/** A computer of its own for each test: a home, projects, the app, and ofrd if asked for. */
+export class World {
+  readonly home = mkdtempSync(join(tmpdir(), "cc-e2e-"));
+  readonly project = join(this.home, "star-atlas");
+  readonly factory = join(this.home, "small");
+  url = "";
+  port = 0;
+  model?: Awaited<ReturnType<typeof startModel>>;
+  #app?: ChildProcess;
+  #ofrd?: ChildProcess;
+
+  async begin(): Promise<void> {
+    mkdirSync(this.project);
+    cpSync(join(root, "e2e", "factory"), this.factory, { recursive: true });
+    this.model = await startModel();
+    this.port = await freePort();
+    await this.startApp();
+    this.url = `http://localhost:${this.port}`;
+  }
+
+  get key(): string {
+    return readFileSync(join(this.home, ".local/share/estate-manager/key"), "utf8");
+  }
+
+  async startApp(): Promise<void> {
+    // The person's own Claude and GitHub sign-ins must not leak into a test.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|GH_|GITHUB_|XDG_)/.test(k)));
+    this.#app = spawn("node", ["server/main.ts", "--port", String(this.port)], {
+      cwd: root,
+      env: {
+        ...env,
+        HOME: this.home,
+        OFR_SOCKET: join(this.home, "ofrd.sock"),
+        ANTHROPIC_BASE_URL: this.model?.url,
+        ANTHROPIC_API_KEY: "sk-ant-stand-in",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        NO_PROXY: "127.0.0.1,localhost",
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    await new Promise<void>((ready, no) => {
+      this.#app?.stdout?.on("data", (d) => String(d).includes("is ready") && ready());
+      this.#app?.on("exit", (code) => no(new Error(`The app ended with ${code}`)));
+    });
+  }
+  stopApp = () => end(this.#app, "SIGTERM");
+
+  async startOfrd(): Promise<void> {
+    const socket = join(this.home, "ofrd.sock");
+    const config = join(this.home, "ofrd.toml");
+    writeFileSync(
+      config,
+      [`socket = "${socket}"`, `data_dir = "${this.home}/ofr"`, `claude_path = "${OFR}/stub-claude"`, `default_image = "ubuntu:24.04"`, "min_free_disk_gb = 0"].join("\n"),
+    );
+    this.#ofrd = spawn(join(OFR ?? "", "ofrd"), ["--config", config], {
+      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: "stub-login", RUST_LOG: "error" },
+      stdio: "ignore",
+    });
+    for (let i = 0; i < 100; i++) {
+      const up = await new Promise((r) => request({ socketPath: socket, path: "/v1/version" }, (x) => r((x.resume(), true))).on("error", () => r(false)).end());
+      if (up) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("ofrd did not start");
+  }
+  /** As when the computer loses power. */
+  killOfrd = () => end(this.#ofrd, "SIGKILL");
+
+  async finish(): Promise<void> {
+    await Promise.all([this.stopApp(), end(this.#ofrd, "SIGTERM")]);
+    this.model?.server.close();
+    this.model?.server.closeAllConnections();
+    rmSync(this.home, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+async function end(child: ChildProcess | undefined, signal: NodeJS.Signals): Promise<void> {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const gone = new Promise((r) => child.once("exit", r));
+  child.kill(signal);
+  await gone;
+}
+
+const freePort = () =>
+  new Promise<number>((done) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => done(port));
+    });
+  });
+
+export const test = base.extend<{ world: World }>({
+  world: async ({ page }, use) => {
+    const world = new World();
+    await world.begin();
+    const faults: string[] = [];
+    page.on("pageerror", (e) => faults.push(String(e)));
+    await page.goto(`${world.url}/?key=${world.key}`);
+    await use(world);
+    await world.finish();
+    base.expect(faults).toEqual([]);
+  },
+});
+export { expect } from "@playwright/test";

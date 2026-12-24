@@ -1,0 +1,171 @@
+import { mkdirSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { expect, OFR, test, type World } from "./world.ts";
+
+const SHOTS = process.env.SHOTS;
+/** Looks at a screen in both sizes: nothing may be wider than the page. */
+async function look(page: Page, name: string) {
+  for (const [size, width, height] of [["wide", 1440, 900], ["phone", 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} on ${size}`).toBeLessThanOrEqual(0);
+    if (SHOTS) {
+      mkdirSync(SHOTS, { recursive: true });
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: `${SHOTS}/${name}-${size}.png` });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function addProject(page: Page, world: World) {
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
+  await page.getByRole("button", { name: "star-atlas" }).click();
+  await expect(page.getByLabel("Folder", { exact: true })).toHaveValue(world.project);
+  await page.getByRole("button", { name: "Add project" }).click();
+  await expect(page.getByRole("heading", { name: "star-atlas" })).toBeVisible();
+}
+const write = async (page: Page, label: string, text: string) => {
+  await page.getByRole("textbox", { name: label }).fill(text);
+  await page.keyboard.press("Enter");
+};
+
+test("first start, a project, and a thread that goes on after the app was away", async ({ page, world }) => {
+  await expect(page.getByRole("heading", { name: "Get this computer ready" })).toBeVisible();
+  await expect(page.getByText("Not running. Factories need it, threads do not.")).toBeVisible();
+  await look(page, "setup");
+  await addProject(page, world);
+  await look(page, "empty-project");
+
+  await page.getByRole("link", { name: "Start thread" }).click();
+  await expect(page.getByRole("option", { name: /opus|sonnet/i }).first()).toBeAttached();
+  await look(page, "new-thread");
+  await write(page, "Message Claude Code", "run: touch made && echo made it");
+  const ask = page.getByRole("region", { name: "Permission" });
+  await expect(ask).toContainText("Run touch made && echo made it?");
+  await expect(page).toHaveTitle(/^\(1\)/);
+  await look(page, "thread-asks");
+  await ask.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByText("It answered: made it")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+
+  await world.stopApp();
+  await expect(page.getByText("Estate Manager does not answer.")).toBeVisible();
+  await world.startApp();
+  await expect(page.getByText("Estate Manager does not answer.")).toHaveCount(0);
+  await write(page, "Message Claude Code", "and **more**");
+  await expect(page.getByText("That is message 2.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("That is message 2.")).toBeVisible();
+  await expect(page.locator(".me")).toHaveCount(2);
+  await look(page, "thread");
+
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Make a file");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("link", { name: "Make a file" })).toBeVisible();
+});
+
+test("a question, a plan, edits and Stop in a thread", async ({ page, world }) => {
+  await addProject(page, world);
+  await page.getByRole("link", { name: "New thread" }).click();
+  await write(page, "Message Claude Code", "ask");
+  await expect(page.getByRole("region", { name: "Question" })).toBeVisible();
+  await look(page, "thread-question");
+  await page.getByRole("button", { name: /Blue/ }).click();
+  await expect(page.locator(".me").last()).toHaveText("Blue");
+  await expect(page.getByText(/It answered: .*Blue/)).toBeVisible();
+
+  await page.getByRole("combobox", { name: "What Claude may do" }).selectOption("Edit freely");
+  await write(page, "Message Claude Code", `write: ${world.project}/a.txt`);
+  await expect(page.locator(".diff .plus").first()).toHaveText("+ one");
+  await look(page, "thread-diff");
+
+  await page.getByRole("combobox", { name: "What Claude may do" }).selectOption("Plan first");
+  await write(page, "Message Claude Code", "plan");
+  const plan = page.getByRole("region", { name: "Plan" });
+  await expect(plan).toContainText("Add a page");
+  await look(page, "thread-plan");
+  await plan.getByRole("button", { name: "Approve plan" }).click();
+  await expect(page.getByText("Plan approved")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "What Claude may do" })).toHaveValue("default");
+
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await write(page, "Message Claude Code", "slow");
+  await expect(page.getByText("Slowly one")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.locator(".feed").getByText("Stopped")).toBeVisible();
+});
+
+test("a workstream: approval, delivery, and work that was cut off", async ({ page, world }) => {
+  test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
+  await addProject(page, world);
+  await expect(page.getByText("Factory runtime is off")).toBeVisible();
+  await world.startOfrd();
+  await expect(page.getByText("Factory runtime is off")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("button", { name: "small" }).click();
+  await expect(page.getByLabel("Folder", { exact: true })).toHaveValue(world.factory);
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("region", { name: "small" })).toContainText("Plans a change, asks, and makes it.");
+  await look(page, "factories");
+
+  await page.getByRole("link", { name: "New workstream" }).click();
+  await page.getByLabel("What should it do?").fill("Add a page\nfinish: plan | | Add a page");
+  await look(page, "new-workstream");
+  await page.getByRole("button", { name: "Start" }).click();
+  const ask = page.getByRole("region", { name: "Question" });
+  await expect(ask).toContainText("Approve this plan?");
+  await expect(page.getByText("Waiting: plan")).toBeVisible();
+  await expect(page.getByRole("region", { name: "plan" })).toContainText("One new page, and no other change.");
+  await look(page, "workstream-approval");
+  await ask.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Now: build")).toBeVisible();
+  await expect(page.getByRole("region", { name: "build" })).toContainText("Making the page.");
+  await look(page, "workstream-running");
+  await expect(page.getByText("The new page is ready.")).toBeVisible();
+  await expect(page.getByText("✓ build")).toBeVisible();
+  await look(page, "workstream-done");
+  await page.getByRole("region", { name: "build" }).getByRole("link", { name: "Open the full run" }).click();
+  await expect(page.getByText("Container ready: ubuntu:24.04")).toBeVisible();
+  await look(page, "run");
+
+  await page.getByRole("link", { name: "New workstream" }).click();
+  await page.getByLabel("What should it do?").fill("Add a page again\nfinish: plan | | Add a page");
+  await page.getByRole("button", { name: "Start" }).click();
+  await ask.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Now: build")).toBeVisible();
+  await world.killOfrd();
+  await expect(page.getByText("This is how it was last seen.")).toBeVisible();
+  await world.startOfrd();
+  const cut = page.getByRole("region", { name: "Interrupted" });
+  await expect(cut).toContainText("Interrupted during build");
+  await look(page, "workstream-interrupted");
+  await page.getByRole("link", { name: "Estate Manager" }).click();
+  await look(page, "project");
+  await page.goBack();
+  await cut.getByRole("button", { name: "Start over" }).click();
+  await expect(ask).toContainText("Approve this plan?");
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.locator(".feed").getByText(/^Stopped/)).toBeVisible();
+});
+
+test("the phone menu, and keys that do not fit", async ({ page, world, browser }) => {
+  await addProject(page, world);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("link", { name: "Factories" })).toBeHidden();
+  await page.getByRole("button", { name: "Menu" }).click();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/menu-phone.png` });
+  await page.getByRole("link", { name: "Factories" }).click();
+  await expect(page.getByRole("link", { name: "Factories" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Factories" })).toBeVisible();
+
+  const stranger = await browser.newContext();
+  const other = await stranger.newPage();
+  expect((await other.goto(world.url))?.status()).toBe(401);
+  await stranger.close();
+});

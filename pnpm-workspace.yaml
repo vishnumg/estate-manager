@@ -1,0 +1,4 @@
+# The SDK carries its own copy of Claude Code, about 800 MB. This app always runs the
+# one installed on the computer, so the copies are left out.
+ignoredOptionalDependencies:
+  - "@anthropic-ai/claude-agent-sdk-*"

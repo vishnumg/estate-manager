@@ -1,0 +1,177 @@
+/** What the server and the page both name. */
+
+export type Project = {
+  id: string;
+  name: string;
+  folder: string;
+  /** owner/name on GitHub, or null for a folder without such a remote. */
+  repo: string | null;
+  /** The folder is no longer there. */
+  missing?: boolean;
+};
+
+export type Mode = "default" | "acceptEdits" | "plan";
+export type ThreadState = "working" | "asks" | "done" | "stopped" | "failed";
+
+export type Thread = {
+  /** Also the id of the Claude Code session. */
+  id: string;
+  project: string;
+  title: string;
+  mode: Mode;
+  /** Empty for Claude Code's own default. */
+  model: string;
+  state: ThreadState;
+  /** What it waits for, in a few words. */
+  waits?: string;
+  updatedAt: string;
+};
+
+export type DiffLine = { sign: "+" | "-"; text: string };
+
+export type FeedItem =
+  | { id: string; kind: "me"; text: string }
+  | { id: string; kind: "text"; text: string }
+  | { id: string; kind: "note" | "error"; text: string }
+  | {
+      id: string;
+      kind: "tool";
+      name: string;
+      target: string;
+      diff?: DiffLine[];
+      output?: string;
+      state: "working" | "done" | "failed";
+    };
+
+export type Question = {
+  question: string;
+  options: { label: string; description: string }[];
+  many: boolean;
+};
+
+/** Something a thread waits for. */
+export type ThreadAsk =
+  | { id: string; kind: "tool"; title: string; detail: string; always: boolean }
+  | { id: string; kind: "plan"; plan: string }
+  | { id: string; kind: "questions"; questions: Question[] };
+
+export type ThreadAnswer = {
+  allow: boolean;
+  always?: boolean;
+  /** Answers to questions, by the question's text. */
+  answers?: Record<string, string>;
+  message?: string;
+};
+
+export type ThreadDetail = { thread: Thread; feed: FeedItem[]; asks: ThreadAsk[] };
+
+export type WorkState = "working" | "asks" | "interrupted" | "done" | "failed" | "stopped";
+
+/** A question of a workstream. Without choices, the answer is free text. */
+export type WorkAsk = {
+  id: string;
+  kind: "gate" | "decision" | "retry" | "limit";
+  stage: string;
+  prompt: string;
+  note?: string;
+  hint?: string;
+  choices: string[];
+  openedAt: string;
+};
+
+export type Workstream = {
+  id: string;
+  project: string | null;
+  factory: string;
+  title: string;
+  prompt: string;
+  state: WorkState;
+  /** The stage it is in, or why it ended. */
+  about: string;
+  spentUsd: number;
+  createdAt: string;
+  finishedAt?: string;
+  asks: WorkAsk[];
+  /** Started by a schedule, GitHub or Slack, and which. */
+  startedBy?: string;
+};
+
+export type StageState = "done" | "now" | "waits" | "later" | "cut";
+
+export type WorkRun = {
+  id: string;
+  worker: string;
+  stage?: string;
+  state: "working" | "waits" | "done" | "failed" | "stopped";
+  reason?: string;
+  spentUsd: number;
+  startedAt: string;
+  finishedAt?: string;
+};
+
+export type WorkItem =
+  | { id: string; kind: "me"; text: string }
+  | { id: string; kind: "foreman"; text: string }
+  | { id: string; kind: "note"; text: string }
+  | {
+      id: string;
+      kind: "stage";
+      stage: string;
+      run: string | null;
+      state: StageState;
+      startedAt: string;
+      finishedAt?: string;
+      outputs?: string;
+      /** The last steps, while it works. */
+      latest: FeedItem[];
+    };
+
+export type WorkstreamDetail = {
+  workstream: Workstream;
+  stages: { name: string; state: StageState }[];
+  items: WorkItem[];
+  runs: WorkRun[];
+  /** Pull requests named in what it delivered. */
+  links: string[];
+};
+
+export type RunDetail = { workstream: Workstream; run: WorkRun; model?: string; feed: FeedItem[] };
+
+export type Factory = { name: string; path: string; description: string; workers: number };
+
+export type AppState = {
+  projects: Project[];
+  threads: Thread[];
+  workstreams: Workstream[];
+  factories: Factory[];
+  /** Whether the factory runtime answers. */
+  ofr: "up" | "down";
+};
+
+/** A secret that a factory lacks. Any one of the names is enough. */
+export type SecretNeed = { names: string[]; login: boolean; workers: string[]; error?: string };
+export type FactoryCheck = { ready: boolean; missing: SecretNeed[] };
+export type WorkAnswer = { choice?: string; text?: string };
+
+export type SetupCheck = {
+  id: "docker" | "ofr" | "claude" | "github";
+  ok: boolean;
+  text: string;
+  /** A command that fixes it, to copy. */
+  command?: string;
+};
+
+export type NewProject =
+  | { kind: "github"; repo: string }
+  | { kind: "new"; name: string; isPublic: boolean; about: string }
+  | { kind: "folder"; folder: string };
+
+export type Folder = { path: string; parent: string | null; folders: { name: string; path: string; git: boolean }[] };
+
+export type Model = { value: string; name: string; about: string };
+
+export type AppEvent =
+  | { type: "state"; state: AppState }
+  | { type: "item"; thread: string; item: FeedItem }
+  | { type: "asks"; thread: string; asks: ThreadAsk[] }
+  | { type: "workstream"; id: string };

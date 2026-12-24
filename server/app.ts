@@ -1,0 +1,220 @@
+import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { type Context, Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { z } from "zod";
+import type { AppEvent, AppState, Project } from "../shared/types.ts";
+import { Problem } from "./errors.ts";
+import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
+import { guard } from "./guard.ts";
+import { Hub } from "./hub.ts";
+import { Ofr } from "./ofr.ts";
+import { checkSetup } from "./setup.ts";
+import type { Store } from "./store.ts";
+import { type ThreadOptions, Threads } from "./threads.ts";
+import { type WorkOptions, Workstreams } from "./workstreams.ts";
+
+export type AppOptions = {
+  key: string;
+  store: Store;
+  /** Where new projects are made. */
+  projects: string;
+  ofr?: Ofr;
+  threads?: ThreadOptions;
+  work?: WorkOptions;
+};
+
+const words = z.string().max(200_000);
+const short = z.string().max(500);
+const mode = z.enum(["default", "acceptEdits", "plan"]);
+const bodies = {
+  project: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("github"), repo: short }),
+    z.object({ kind: z.literal("new"), name: short, isPublic: z.boolean(), about: words }),
+    z.object({ kind: z.literal("folder"), folder: z.string().min(1).max(4096) }),
+  ]),
+  thread: z.object({ project: short, text: words, mode, model: short }),
+  change: z.object({ title: short.optional(), mode: mode.optional(), model: short.optional() }),
+  message: z.object({ text: words }),
+  threadAnswer: z.object({
+    allow: z.boolean(),
+    always: z.boolean().optional(),
+    answers: z.record(z.string(), words).optional(),
+    message: words.optional(),
+  }),
+  work: z.object({ factory: short, project: short, prompt: words, key: z.string().min(8).max(100) }),
+  workAnswer: z.object({ choice: short.optional(), text: words.optional() }),
+  again: z.object({ key: z.string().min(8).max(100) }),
+  factory: z.object({ path: z.string().min(1).max(4096) }),
+};
+
+/** The app's server: every route, behind the guard. */
+export function createApp({ key, store, projects, ofr = new Ofr(), threads: threadOptions, work: workOptions }: AppOptions) {
+  const hub = new Hub();
+  let telling: NodeJS.Timeout | undefined;
+  const changed = () => {
+    telling ??= setTimeout(() => {
+      telling = undefined;
+      hub.send({ type: "state", state: state() });
+    }, 40);
+  };
+  const threads = new Threads(store, hub, changed, threadOptions);
+  const work = new Workstreams(ofr, store, hub, changed, workOptions);
+
+  const state = (): AppState => ({
+    projects: store.data.projects.map((p) => (isFolder(p.folder) ? p : { ...p, missing: true })),
+    threads: store.data.threads,
+    workstreams: work.list,
+    factories: work.factories,
+    ofr: work.up ? "up" : "down",
+  });
+
+  const app = new Hono();
+  app.use(guard(key));
+  app.use(async (c, next) => {
+    await next();
+    c.header("x-content-type-options", "nosniff");
+    c.header("x-frame-options", "DENY");
+    c.header("referrer-policy", "no-referrer");
+  });
+  app.onError((error, c) => {
+    if (error instanceof Problem) return c.json({ error: error.message }, error.status);
+    if (error instanceof z.ZodError) return c.json({ error: `Not understood: ${error.issues[0]?.message}` }, 400);
+    console.error(error);
+    return c.json({ error: "Something went wrong. The app's log says more." }, 500);
+  });
+
+  const api = new Hono();
+  const read = async <T extends z.ZodType>(c: Context, shape: T): Promise<z.infer<T>> =>
+    shape.parse(await c.req.json().catch(() => ({})));
+
+  api.get("/events", (c) =>
+    streamSSE(c, async (stream) => {
+      const queue: AppEvent[] = [{ type: "state", state: state() }];
+      let wake = () => {};
+      const stop = hub.listen((event) => {
+        queue.push(event);
+        wake();
+      });
+      stream.onAbort(() => {
+        stop();
+        wake();
+      });
+      while (!stream.aborted) {
+        const event = queue.shift();
+        if (event) await stream.writeSSE({ data: JSON.stringify(event) });
+        else {
+          // A line now and then, so that a dead connection is noticed.
+          const quiet = await Promise.race([new Promise<false>((r) => (wake = () => r(false))), stream.sleep(25_000).then(() => true)]);
+          if (quiet) await stream.write(": still here\n\n");
+        }
+      }
+      stop();
+    }),
+  );
+  api.get("/setup", async (c) => {
+    await work.refresh();
+    return c.json(await checkSetup(work.up));
+  });
+  api.get("/folders", async (c) => c.json(await listFolders(c.req.query("path") ?? homedir())));
+  api.get("/models", async (c) => c.json(await threads.models()));
+
+  api.post("/projects", async (c) => {
+    const made = await makeProject(await read(c, bodies.project), projects);
+    const known = store.data.projects.find((p) => p.folder === made.folder);
+    if (known) return c.json(known);
+    const project: Project = { id: randomUUID(), ...made, repo: (await readRepo(made.folder)).repo };
+    store.update((d) => d.projects.push(project));
+    await work.refresh();
+    changed();
+    return c.json(project, 201);
+  });
+  api.get("/projects/:id/repo", async (c) => {
+    const project = store.data.projects.find((p) => p.id === c.req.param("id"));
+    if (!project) throw new Problem("This project does not exist.", 404);
+    if (!isFolder(project.folder)) return c.json({ repo: project.repo, branch: null, changed: 0 });
+    const repo = await readRepo(project.folder);
+    if (repo.repo !== project.repo) {
+      // Its remote was added or moved since.
+      store.update((d) => {
+        const p = d.projects.find((x) => x.id === project.id);
+        if (p) p.repo = repo.repo;
+      });
+      changed();
+    }
+    return c.json(repo);
+  });
+  /** Takes it off the list. Its folder, repository and conversations stay. */
+  api.delete("/projects/:id", async (c) => {
+    const id = c.req.param("id");
+    await Promise.all(store.data.threads.filter((t) => t.project === id).map((t) => threads.remove(t.id)));
+    store.update((d) => void (d.projects = d.projects.filter((p) => p.id !== id)));
+    changed();
+    return c.body(null, 204);
+  });
+
+  api.post("/threads", async (c) => {
+    const b = await read(c, bodies.thread);
+    return c.json(await threads.start(b.project, b.text, b.mode, b.model), 201);
+  });
+  api.get("/threads/:id", async (c) => c.json(await threads.detail(c.req.param("id"))));
+  api.patch("/threads/:id", async (c) => c.json(await threads.change(c.req.param("id"), await read(c, bodies.change))));
+  api.delete("/threads/:id", async (c) => {
+    await threads.remove(c.req.param("id"));
+    return c.body(null, 204);
+  });
+  api.post("/threads/:id/messages", async (c) => {
+    await threads.send(c.req.param("id"), (await read(c, bodies.message)).text);
+    return c.body(null, 204);
+  });
+  api.post("/threads/:id/asks/:ask", async (c) => {
+    await threads.answer(c.req.param("id"), c.req.param("ask"), await read(c, bodies.threadAnswer));
+    return c.body(null, 204);
+  });
+  api.post("/threads/:id/stop", async (c) => {
+    await threads.stop(c.req.param("id"));
+    return c.body(null, 204);
+  });
+
+  api.post("/factories", async (c) => {
+    await work.addFactory((await read(c, bodies.factory)).path);
+    return c.body(null, 204);
+  });
+  api.delete("/factories/:name", async (c) => {
+    await work.removeFactory(c.req.param("name"));
+    return c.body(null, 204);
+  });
+  api.get("/factories/:name/check", async (c) => c.json(await work.check(c.req.param("name"), c.req.query("project") ?? "")));
+
+  api.post("/workstreams", async (c) => {
+    const b = await read(c, bodies.work);
+    return c.json(await work.start(b.factory, b.project, b.prompt, b.key), 201);
+  });
+  api.get("/workstreams/:id", async (c) => c.json(await work.detail(c.req.param("id"))));
+  api.get("/workstreams/:id/runs/:run", async (c) => c.json(await work.run(c.req.param("id"), c.req.param("run"))));
+  api.post("/workstreams/:id/messages", async (c) => {
+    await work.say(c.req.param("id"), (await read(c, bodies.message)).text);
+    return c.body(null, 204);
+  });
+  api.post("/workstreams/:id/asks/:ask", async (c) => {
+    await work.answer(c.req.param("id"), c.req.param("ask"), await read(c, bodies.workAnswer));
+    return c.body(null, 204);
+  });
+  api.post("/workstreams/:id/stop", async (c) => {
+    await work.stop(c.req.param("id"));
+    return c.body(null, 204);
+  });
+  api.post("/workstreams/:id/again", async (c) => c.json(await work.startOver(c.req.param("id"), (await read(c, bodies.again)).key), 201));
+  api.all("/*", (c) => c.json({ error: "There is no such address." }, 404));
+  app.route("/api", api);
+
+  return {
+    app,
+    begin: () => work.begin(),
+    async close() {
+      clearTimeout(telling);
+      work.close();
+      await threads.close();
+    },
+  };
+}

@@ -1,0 +1,150 @@
+import { type IncomingMessage, request } from "node:http";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { Problem } from "./errors.ts";
+
+/** What the app reads of ofrd's answers. ofr's docs and `ofr-types` describe them in full. */
+export type Question = {
+  id: string;
+  run: string;
+  kind: "gate" | "decision" | "reply" | "retry" | "limit";
+  stage: string;
+  gate?: string;
+  prompt: string;
+  outputs?: string;
+  note?: string;
+  answers?: string[];
+  openedAt: string;
+  answer?: string;
+};
+export type Run = {
+  id: string;
+  parent?: string;
+  worker: string;
+  state: "QUEUED" | "INPROGRESS" | "BLOCKED" | "SUCCEEDED" | "FAILED" | "ERROR" | "CANCELLED";
+  reason?: string;
+  createdAt: string;
+  finishedAt?: string;
+  result?: string;
+  costUsd?: number;
+  stage?: string;
+  scorer?: string;
+};
+export type Task = {
+  id: string;
+  factory: string;
+  prompt: string;
+  state: Run["state"];
+  createdAt: string;
+  finishedAt?: string;
+  runs: Run[];
+  stage?: string;
+  stageDisplay?: string;
+  questions?: Question[];
+  trigger?: { automation: string; provider?: string; schedule?: string };
+  trial?: unknown;
+  labels?: Record<string, string>;
+  repos?: { owner: string; name: string }[];
+  costUsd?: number;
+};
+export type FactoryView = { name: string; path: string; description?: string; workers: string[] };
+export type Stage = {
+  worker?: string;
+  execution?: string;
+  displayName?: string;
+  to?: string | { stage: string }[] | { stage: string };
+};
+export type Config = {
+  manifest: { blueprint?: { worker?: string; start?: Stage; stages?: Record<string, Stage> } };
+  resolved: { stages?: Record<string, { stage?: { execution?: string } }> };
+};
+export type Activity = { seq: number; time: string; task: string; run?: string; kind: string } & Record<string, unknown>;
+
+/** Where ofrd listens when nothing else is configured, as `ofr` itself works it out. */
+export function defaultSocket(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.OFR_SOCKET) return env.OFR_SOCKET;
+  if (env.XDG_RUNTIME_DIR) return join(env.XDG_RUNTIME_DIR, "ofr", "ofrd.sock");
+  return join(tmpdir(), `ofr-${env.USER ?? userInfo().username}`, "ofrd.sock");
+}
+
+/** ofrd's API on its Unix socket. */
+export class Ofr {
+  readonly #socket: string;
+  constructor(socket: string = defaultSocket()) {
+    this.#socket = socket;
+  }
+
+  get<T>(path: string): Promise<T> {
+    return this.#call("GET", path);
+  }
+  post<T>(path: string, body: unknown = {}, headers: Record<string, string> = {}): Promise<T> {
+    return this.#call("POST", path, body, headers);
+  }
+  delete<T>(path: string): Promise<T> {
+    return this.#call("DELETE", path);
+  }
+
+  /** A task's activity from its start, and then as it happens. Ends when ofrd goes away. */
+  async *activity(task: string, signal: AbortSignal): AsyncGenerator<Activity> {
+    const response = await this.#open("GET", `/activity?task=${encodeURIComponent(task)}`, undefined, {}, signal);
+    if (response.statusCode !== 200) throw await problem(response);
+    let rest = "";
+    for await (const chunk of response) {
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) if (line.startsWith("data:")) yield JSON.parse(line.slice(5));
+    }
+  }
+
+  async #call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    const response = await this.#open(method, path, body, headers, AbortSignal.timeout(30_000));
+    if ((response.statusCode ?? 500) >= 300) throw await problem(response);
+    const text = await textOf(response);
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  #open(method: string, path: string, body: unknown, headers: Record<string, string>, signal: AbortSignal): Promise<IncomingMessage> {
+    return new Promise((resolve, reject) => {
+      const req = request(
+        {
+          socketPath: this.#socket,
+          method,
+          path: `/v1${path}`,
+          signal,
+          headers: { host: "ofr", ...(body !== undefined && { "content-type": "application/json" }), ...headers },
+        },
+        (response) => {
+          response.setEncoding("utf8");
+          resolve(response);
+        },
+      );
+      req.on("error", (e: NodeJS.ErrnoException) =>
+        reject(
+          ["ENOENT", "ECONNREFUSED", "ECONNRESET", "EACCES"].includes(e.code ?? "")
+            ? new Problem("Open Factory Runtime is not running.", 503)
+            : e,
+        ),
+      );
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  }
+}
+
+async function textOf(response: IncomingMessage): Promise<string> {
+  let text = "";
+  for await (const chunk of response) text += chunk;
+  return text;
+}
+
+async function problem(response: IncomingMessage): Promise<Problem> {
+  const text = await textOf(response);
+  let message = text;
+  try {
+    const body = JSON.parse(text) as { error: string; diagnostics?: string[] };
+    message = [body.error, ...(body.diagnostics ?? [])].join("\n");
+  } catch {
+    // Not from ofrd's own handlers.
+  }
+  return new Problem(message || `Open Factory Runtime answered ${response.statusCode}.`, (response.statusCode ?? 502) as ContentfulStatusCode);
+}

@@ -1,0 +1,5 @@
+description: Ubuntu
+platform:
+  os: linux
+  linux:
+    dockerImage: ubuntu:24.04

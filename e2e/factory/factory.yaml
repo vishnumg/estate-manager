@@ -1,0 +1,32 @@
+# A small factory for tests. The prompts are scripts for ofr's stand-in for Claude.
+schemaVersion: "0.1"
+name: small
+description: Plans a change, asks, and makes it.
+codeForges: [github]
+repositories: []
+workerDefaults:
+  model: stub-model
+  runner: plain
+blueprint:
+  worker: foreman
+  start:
+    to: plan
+  stages:
+    plan:
+      worker: planner
+      outputs: The plan
+      prompt: "say: One new page, and no other change.;finish: build | | Make it\n"
+      gates:
+        approval:
+          prompt: Approve this plan?
+          outputs: "'approved', or 'changes' with what to change\nsay: One new page, and no other change.;finish: build | | Make it\n"
+      to: build
+    build:
+      worker: builder
+      outputs: What was done
+      prompt: "say: Making the page.\nsleep: 3\nsay: The page is made.;finish: reply | | Say so\n"
+      to: reply
+    reply:
+      worker: foreman
+      prompt: "say: The new page is ready.\nfinish: end | The new page is ready. | \n"
+      to: end
