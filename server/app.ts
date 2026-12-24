@@ -45,6 +45,7 @@ const bodies = {
   work: z.object({ factory: short, project: short, prompt: words, key: z.string().min(8).max(100) }),
   workAnswer: z.object({ choice: short.optional(), text: words.optional() }),
   again: z.object({ key: z.string().min(8).max(100) }),
+  seen: z.object({ id: short.optional() }),
   factory: z.object({ path: z.string().min(1).max(4096) }),
 };
 
@@ -66,6 +67,7 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     threads: store.data.threads,
     workstreams: work.list,
     factories: work.factories,
+    seen: store.data.seen,
     ofr: work.up ? "up" : "down",
   });
 
@@ -118,6 +120,18 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
   });
   api.get("/folders", async (c) => c.json(await listFolders(c.req.query("path") ?? homedir())));
   api.get("/models", async (c) => c.json(await threads.models()));
+
+  /** Without an id, everything in the Inbox was looked at. */
+  api.post("/seen", async (c) => {
+    const { id = "all" } = await read(c, bodies.seen);
+    const now = Date.now();
+    store.update((d) => {
+      d.seen = Object.fromEntries(Object.entries(d.seen).filter(([k, at]) => k === "all" || now - Date.parse(at) < 14 * 24 * 3600_000));
+      d.seen[id] = new Date(now).toISOString();
+    });
+    changed();
+    return c.body(null, 204);
+  });
 
   api.post("/projects", async (c) => {
     const made = await makeProject(await read(c, bodies.project), projects);

@@ -45,9 +45,21 @@ test("first start, a project, and a thread that goes on after the app was away",
   await expect(ask).toContainText("Run touch made && echo made it?");
   await expect(page).toHaveTitle(/^\(1\)/);
   await look(page, "thread-asks");
-  await ask.getByRole("button", { name: "Allow", exact: true }).click();
+  await page.getByRole("link", { name: "Inbox 1" }).click();
+  const waits = page.getByRole("region", { name: "Needs you" });
+  await expect(waits).toContainText("Run touch made && echo made it?");
+  await look(page, "inbox-thread");
+  await waits.getByRole("button", { name: "Allow" }).click();
+  await expect(waits).toContainText("Nothing waits for you.");
+  const since = page.getByRole("region", { name: "Since you last looked" });
+  await expect(since).toContainText("Claude Code answered");
+  await since.getByRole("link").click();
   await expect(page.getByText("It answered: made it")).toBeVisible();
   await expect(ask).toHaveCount(0);
+  await page.getByRole("link", { name: "Inbox" }).click();
+  await expect(waits).toBeVisible();
+  await expect(since).toHaveCount(0);
+  await page.goBack();
 
   await world.stopApp();
   await expect(page.getByText("Estate Manager does not answer.")).toBeVisible();
@@ -147,7 +159,19 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await look(page, "workstream-interrupted");
   await page.getByRole("link", { name: "Estate Manager" }).click();
   await look(page, "project");
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
+  await expect(page.getByRole("row")).toHaveCount(3);
+  await look(page, "runs");
+  await page.getByRole("combobox", { name: "State" }).selectOption("Delivered");
+  await expect(page.getByRole("row")).toHaveCount(2);
+  await page.getByRole("link", { name: "Add a page", exact: true }).click();
+  await expect(page.getByText("The new page is ready.")).toBeVisible();
   await page.goBack();
+  await expect(page.getByRole("combobox", { name: "State" })).toHaveValue("done");
+  await page.getByRole("link", { name: "Inbox 1" }).click();
+  await expect(page.getByRole("region", { name: "Add a page again" })).toContainText("Add a page again was interrupted");
+  await look(page, "inbox");
+  await page.getByRole("link", { name: "Open", exact: true }).click();
   await cut.getByLabel("Anything it should know?").fill("Take your time");
   await cut.getByRole("button", { name: "Try again" }).click();
   await expect(page.locator(".feed").getByText("Try again: Take your time")).toBeVisible();
@@ -158,8 +182,42 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await cut.getByRole("button", { name: "Stop here" }).click();
   await page.getByRole("button", { name: "Start over" }).click();
   await expect(ask).toContainText("Approve this plan?");
+  await page.getByRole("link", { name: "Inbox 1" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Nothing waits for you.")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("Now: build")).toBeVisible();
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.locator(".feed").getByText(/^Stopped/)).toBeVisible();
+});
+
+test("alerts, when one looks elsewhere", async ({ page, world }) => {
+  await page.context().grantPermissions(["notifications"]);
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    class Alert {
+      static permission = "granted";
+      static requestPermission = async () => "granted";
+      constructor(title: string) {
+        shown.push(title);
+      }
+    }
+    Object.assign(window, { Notification: Alert, shown });
+    document.hasFocus = () => false;
+  });
+  await page.reload();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("button", { name: "Turn on alerts" }).click();
+  await expect(page.getByRole("button", { name: "Alerts are on" })).toBeVisible();
+  await page.goBack();
+  await page.getByRole("link", { name: "New thread" }).click();
+  await write(page, "Message Claude Code", "run: touch one");
+  await expect(page.getByRole("region", { name: "Permission" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(["Run touch one?"]);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Permission" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([]);
 });
 
 test("the phone menu, and keys that do not fit", async ({ page, world, browser }) => {

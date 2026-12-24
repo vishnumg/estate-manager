@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppState, Project, Thread, Workstream } from "../shared/types.ts";
-import { Dot } from "./parts.tsx";
+import { capital, Dot } from "./parts.tsx";
 import { Link } from "./router.tsx";
 
 export const threadSays = (t: Thread) =>
   ({ working: "working", asks: "needs you", done: "done", stopped: "stopped", failed: "did not finish" })[t.state];
 
-export function workSays(w: Workstream): string {
-  const now = {
+export const isWork = (x: Thread | Workstream): x is Workstream => "factory" in x;
+
+/** Work that belongs to no project has an address of its own. */
+export const linkTo = (x: Thread | Workstream) => `${x.project ? `/p/${x.project}` : ""}/${isWork(x) ? "w" : "t"}/${x.id}`;
+
+const ANSWERS: Record<string, string> = { approved: "Approve", changes: "Ask for changes", rejected: "Reject", retry: "Try again", stop: "Stop here" };
+/** What a button for this answer says. */
+export const answerSays = (choice: string) => ANSWERS[choice] ?? capital(choice);
+
+export const workSays = (w: Workstream) => `${w.factory}, ${workNow(w)}`;
+
+export function workNow(w: Workstream): string {
+  return {
     working: w.about || "starting",
     asks: w.asks.some((a) => a.kind === "limit") ? "at its limit" : w.asks.some((a) => a.kind === "gate") ? "needs approval" : "needs you",
     interrupted: "interrupted",
@@ -15,13 +26,12 @@ export function workSays(w: Workstream): string {
     failed: "failed",
     stopped: "stopped",
   }[w.state];
-  return `${w.factory}, ${now}`;
 }
 
 /** Everything that waits for a person. */
 export function needsYou(state: AppState, project?: string): (Thread | Workstream)[] {
   return [
-    ...state.workstreams.filter((w) => w.project && (w.state === "asks" || (w.state === "interrupted" && !w.finishedAt))),
+    ...state.workstreams.filter((w) => w.state === "asks" || (w.state === "interrupted" && !w.finishedAt)),
     ...state.threads.filter((t) => t.state === "asks"),
   ].filter((x) => !project || x.project === project);
 }
@@ -34,11 +44,18 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
   const here = (to: string) => (path === to || path.startsWith(`${to}/`) ? { "aria-current": "page" as const } : {});
   const threads = state.threads.filter((t) => t.project === project?.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const work = state.workstreams.filter((w) => w.project === project?.id && recent(w));
+  const waiting = needsYou(state).length;
   return (
     <nav className={`sidebar${open ? " open" : ""}`} aria-label="Main">
       <Link to={base || "/"} className="brand">
         Estate Manager
       </Link>
+      <div className="items">
+        <Link to="/inbox" className="item place" {...here("/inbox")}>
+          <span className="grow">Inbox</span>
+          {waiting > 0 && <span className="count">{waiting}</span>}
+        </Link>
+      </div>
       <Switcher state={state} project={project} />
       {project && (
         <>
@@ -82,6 +99,9 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
       )}
       <span className="grow" />
       <div className="items">
+        <Link to="/runs" className="item" {...here("/runs")}>
+          Runs
+        </Link>
         <Link to="/factories" className="item" {...here("/factories")}>
           Factories
         </Link>

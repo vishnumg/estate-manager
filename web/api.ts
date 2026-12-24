@@ -64,3 +64,17 @@ export function useEvents(listener: (event: AppEvent) => void, deps: unknown[]):
     return () => void listeners.delete(listener);
   }, deps);
 }
+
+/** Tells the server that a thread or workstream, as it is at `updatedAt`, was looked at. */
+export function useSeen(id: string, updatedAt: string | undefined): void {
+  useEffect(() => {
+    if (!updatedAt) return;
+    const tell = () => {
+      if (document.hidden || (live.state?.seen[id] ?? "") >= updatedAt) return;
+      void call("/seen", { id }).catch(() => {});
+    };
+    tell();
+    document.addEventListener("visibilitychange", tell);
+    return () => document.removeEventListener("visibilitychange", tell);
+  }, [id, updatedAt]);
+}

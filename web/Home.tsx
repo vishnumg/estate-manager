@@ -2,22 +2,18 @@ import type { AppState, Project, Thread, Workstream } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { ago, Dot, money, Problem, Top, useAction, useNow } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
-import { needsYou, threadSays, workSays } from "./Sidebar.tsx";
-
-const isWork = (x: Thread | Workstream): x is Workstream => "factory" in x;
+import { isWork, linkTo, needsYou, threadSays, workSays } from "./Sidebar.tsx";
 
 function Line({ item, now }: { item: Thread | Workstream; now: number }) {
-  const to = `/p/${item.project}/${isWork(item) ? "w" : "t"}/${item.id}`;
   const says = isWork(item) ? (item.asks[0]?.prompt ?? workSays(item)) : (item.waits ?? threadSays(item));
-  const time = isWork(item) ? (item.asks[0]?.openedAt ?? item.finishedAt ?? item.createdAt) : item.updatedAt;
   return (
-    <Link to={to} className="line">
+    <Link to={linkTo(item)} className="line">
       <Dot state={item.state} />
       <span className="grow">
         <span style={{ display: "block" }}>{item.title}</span>
         <span className="soft small">{says}</span>
       </span>
-      <span className="soft small">{isWork(item) && item.state === "working" ? money(item.spentUsd) : ago(time, now)}</span>
+      <span className="soft small">{isWork(item) && item.state === "working" ? money(item.spentUsd) : ago(item.updatedAt, now)}</span>
     </Link>
   );
 }
@@ -27,8 +23,7 @@ export function Home({ state, project }: { state: AppState; project: Project }) 
   const base = `/p/${project.id}`;
   const mine = [...state.workstreams, ...state.threads].filter((x) => x.project === project.id);
   const waiting = needsYou(state, project.id);
-  const when = (x: Thread | Workstream) => (isWork(x) ? (x.finishedAt ?? x.createdAt) : x.updatedAt);
-  const rest = mine.filter((x) => !waiting.includes(x)).sort((a, b) => when(b).localeCompare(when(a)));
+  const rest = mine.filter((x) => !waiting.includes(x)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const sections: [string, (Thread | Workstream)[]][] = [
     ["Needs you", waiting],
     ["Working", rest.filter((x) => x.state === "working")],

@@ -5,6 +5,8 @@ import type { Project, Thread } from "../shared/types.ts";
 export type Saved = {
   projects: Project[];
   threads: Thread[];
+  /** When things were last looked at. `all` is the Inbox. */
+  seen: Record<string, string>;
 };
 
 /** Projects and the list of threads, in one file. Conversations are Claude Code's, work is ofrd's. */
@@ -16,7 +18,7 @@ export type Store = {
 export function openStore(dir: string): Store {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "state.json");
-  const data: Saved = { projects: [], threads: [] };
+  const data: Saved = { projects: [], threads: [], seen: {} };
   if (existsSync(file)) {
     try {
       Object.assign(data, JSON.parse(readFileSync(file, "utf8")));

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppState, FactoryCheck, FeedItem, Project, RunDetail, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
-import { call, useEvents, useLive } from "./api.ts";
+import { call, useEvents, useLive, useSeen } from "./api.ts";
 import { ago, capital, clock, Command, Composer, Dot, FeedView, Following, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
+import { answerSays, linkTo } from "./Sidebar.tsx";
 
 /** One key for each press of Start, so that a press whose answer got lost can be repeated. */
 function useKey(): { key: string; renew: () => void } {
@@ -170,11 +171,12 @@ function useWork<T>(id: string, path: string): { found: T | null; error: string 
   return { found, error };
 }
 
-export function WorkstreamScreen({ project, id }: { project: Project; id: string }) {
+export function WorkstreamScreen({ project, id }: { project?: Project; id: string }) {
   const { found, error } = useWork<WorkstreamDetail>(id, `/workstreams/${id}`);
   const now = useNow();
   const { busy, error: failed, act } = useAction();
   const again = useKey();
+  useSeen(id, found?.workstream.updatedAt);
   if (!found)
     return (
       <>
@@ -186,11 +188,11 @@ export function WorkstreamScreen({ project, id }: { project: Project; id: string
     );
   const { workstream: w, stages, items, runs, links } = found;
   const over = w.finishedAt !== undefined;
-  const base = `/p/${project.id}/w/${id}`;
+  const base = `${project ? `/p/${project.id}` : ""}/w/${id}`;
   const post = (path: string, body: unknown = {}) => call(`/workstreams/${id}/${path}`, body);
   const cut = runs.findLast((r) => r.state === "failed" && r.stage) ?? runs.findLast((r) => r.state === "failed");
   const startOver = () =>
-    act(async () => go(`/p/${project.id}/w/${(await call<Workstream>(`/workstreams/${id}/again`, { key: again.key })).id}`));
+    act(async () => go(linkTo(await call<Workstream>(`/workstreams/${id}/again`, { key: again.key }))));
   const facts = (
     <>
       <dl className="pairs">
@@ -376,7 +378,6 @@ function Outputs({ text }: { text: string }) {
   );
 }
 
-const LABELS: Record<string, string> = { approved: "Approve", changes: "Ask for changes", rejected: "Reject" };
 
 /** Work that stopped before its end. ofrd says why, and goes on only when told to. */
 function CutOff({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise<unknown> }) {
@@ -434,11 +435,11 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
           <div className="row wrap" style={{ gap: 10 }}>
             {others.map((c) => (
               <button key={c} type="button" className="button" disabled={busy} onClick={() => setExplaining(c)}>
-                {LABELS[c] ?? capital(c)}
+                {answerSays(c)}
               </button>
             ))}
             <button type="button" className="button main" disabled={busy} onClick={() => send({ choice: first })}>
-              {LABELS[first] ?? capital(first)}
+              {answerSays(first)}
             </button>
           </div>
         )}
@@ -469,7 +470,7 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
               </button>
             )}
             <button type="submit" className="button main" disabled={busy || ((explaining === null || explaining === "changes") && !text.trim())}>
-              {explaining ? (LABELS[explaining] ?? capital(explaining)) : "Send"}
+              {explaining ? answerSays(explaining) : "Send"}
             </button>
           </div>
         </form>
@@ -479,10 +480,10 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
   );
 }
 
-export function RunScreen({ project, work, id }: { project: Project; work: string; id: string }) {
+export function RunScreen({ project, work, id }: { project?: Project; work: string; id: string }) {
   const { found, error } = useWork<RunDetail>(work, `/workstreams/${work}/runs/${id}`);
   const back = (
-    <Link to={`/p/${project.id}/w/${work}`} className="button">
+    <Link to={`${project ? `/p/${project.id}` : ""}/w/${work}`} className="button">
       Back to the workstream
     </Link>
   );

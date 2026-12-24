@@ -4,6 +4,9 @@ import type { AppState, Project } from "../shared/types.ts";
 import { connect, useLive } from "./api.ts";
 import { Factories } from "./Factories.tsx";
 import { Home, ProjectSettings } from "./Home.tsx";
+import { useAlerts } from "./alerts.tsx";
+import { Inbox } from "./Inbox.tsx";
+import { Runs } from "./Runs.tsx";
 import { NewProject, Setup } from "./Start.tsx";
 import { NewThread, ThreadScreen } from "./Threads.tsx";
 import { Top } from "./parts.tsx";
@@ -19,6 +22,7 @@ function App() {
   const path = usePath();
   const [, first = "", id = "", kind = "", thing = "", , run = ""] = path.split("/").map(decodeURIComponent);
   const project = state?.projects.find((p) => first === "p" && p.id === id);
+  useAlerts(state);
   const waiting = state ? needsYou(state).length : 0;
 
   useEffect(() => {
@@ -46,6 +50,14 @@ function App() {
     <Frame state={state} project={chosen} online={online} path={path}>
       {first === "factories" ? (
         <Factories state={state} />
+      ) : first === "inbox" ? (
+        <Inbox state={state} />
+      ) : first === "runs" ? (
+        <Runs state={state} />
+      ) : first === "w" && id && kind === "r" ? (
+        <RunScreen work={id} id={thing} key={thing} />
+      ) : first === "w" && id ? (
+        <WorkstreamScreen id={id} key={id} />
       ) : !project ? (
         path !== "/" && <Lost />
       ) : kind === "" ? (

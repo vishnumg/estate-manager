@@ -17,7 +17,9 @@ import { isFolder } from "./git.ts";
 import type { Hub } from "./hub.ts";
 import type { Store } from "./store.ts";
 
-type Waiting = { ask: ThreadAsk; input: Record<string, unknown>; suggestions: PermissionUpdate[]; reply: (r: PermissionResult) => void };
+type Waiting = { ask: ThreadAsk;
+  /** Its words are all there is to know, as with a command. */
+  command: boolean; input: Record<string, unknown>; suggestions: PermissionUpdate[]; reply: (r: PermissionResult) => void };
 
 /** A thread that has been opened since the app started. */
 type Open = {
@@ -49,7 +51,7 @@ export class Threads {
     // Whatever was going on ended with the last app process.
     if (store.data.threads.some((t) => t.state === "working" || t.state === "asks"))
       store.update((d) => {
-        for (const t of d.threads) if (t.state === "working" || t.state === "asks") Object.assign(t, { state: "stopped", waits: undefined });
+        for (const t of d.threads) if (t.state === "working" || t.state === "asks") Object.assign(t, { state: "stopped", waits: undefined, ask: undefined });
       });
   }
 
@@ -131,7 +133,7 @@ export class Threads {
       w.reply({ behavior: "deny", message: message || "The user said no to this. Ask what they want instead." });
     }
     this.#asks(id, open);
-    this.#set(id, open.waiting.size ? "asks" : "working");
+    this.#wait(id, open);
   }
 
   async stop(id: string): Promise<void> {
@@ -333,7 +335,7 @@ export class Threads {
     return (tool, input, options) =>
       new Promise((reply) => {
         const ask = this.#toAsk(tool, input, folder, options);
-        const waiting: Waiting = { ask, input, suggestions: options.suggestions ?? [], reply };
+        const waiting: Waiting = { ask, command: tool === "Bash", input, suggestions: options.suggestions ?? [], reply };
         open.waiting.set(ask.id, waiting);
         options.signal.addEventListener("abort", () => {
           if (!open.waiting.delete(ask.id)) return;
@@ -341,7 +343,7 @@ export class Threads {
           this.#asks(id, open);
         });
         this.#asks(id, open);
-        this.#set(id, "asks", ask.kind === "tool" ? ask.title : ask.kind === "plan" ? "The plan is ready to approve" : ask.questions[0]?.question);
+        this.#wait(id, open);
       });
   }
 
@@ -384,10 +386,19 @@ export class Threads {
     this.#hub.send({ type: "asks", thread, asks: [...open.waiting.values()].map((w) => w.ask) });
   }
 
-  #set(id: string, state: ThreadState, waits?: string): void {
+  /** Shows the first question that is still open, or that work goes on. */
+  #wait(id: string, open: Open): void {
+    const [first] = open.waiting.values();
+    if (!first) return this.#set(id, "working");
+    const { ask, command } = first;
+    const waits = ask.kind === "tool" ? ask.title : ask.kind === "plan" ? "The plan is ready to approve" : ask.questions[0]?.question;
+    this.#set(id, "asks", waits, { id: ask.id, kind: command ? "command" : "other" });
+  }
+
+  #set(id: string, state: ThreadState, waits?: string, ask?: Thread["ask"]): void {
     this.#store.update((d) => {
       const t = d.threads.find((x) => x.id === id);
-      if (t) Object.assign(t, { state, waits, updatedAt: new Date().toISOString() });
+      if (t) Object.assign(t, { state, waits, ask, updatedAt: new Date().toISOString() });
     });
     this.#changed();
   }

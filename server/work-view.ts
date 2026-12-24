@@ -20,7 +20,9 @@ export function toWorkstream(task: Task, project: string | null): Workstream {
     spentUsd: task.costUsd ?? task.runs.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
     createdAt: task.createdAt,
     ...(task.finishedAt && { finishedAt: task.finishedAt }),
+    updatedAt: task.finishedAt ?? open.at(-1)?.openedAt ?? task.createdAt,
     asks: open.filter((q) => q.kind !== "reply").map(toAsk),
+    source: !t ? "You" : t.schedule ? "Schedule" : t.provider === "github" ? "GitHub" : t.provider === "slack" ? "Slack" : "Automation",
     ...(t && { startedBy: `${t.schedule ? "the schedule" : { github: "GitHub, for", slack: "Slack, for" }[t.provider ?? ""] ?? "the automation"} ${t.automation}` }),
   };
 }

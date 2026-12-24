@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppEvent, AppState, FeedItem, Mode, Model, Project, Question, Thread, ThreadAnswer, ThreadAsk, ThreadDetail } from "../shared/types.ts";
-import { call, useEvents, useLive } from "./api.ts";
+import { call, useEvents, useLive, useSeen } from "./api.ts";
 import { Composer, Dot, FeedView, Following, Problem, Text, Top, useAction } from "./parts.tsx";
 import { go } from "./router.tsx";
 
@@ -136,6 +136,7 @@ export function ThreadScreen({ state, project, id }: { state: AppState; project:
   const [repo, setRepo] = useState<{ branch: string | null; changed: number } | null>(null);
   const [naming, setNaming] = useState(false);
   const { error: failed, act } = useAction();
+  useSeen(id, thread?.updatedAt);
   useEffect(() => {
     if (thread?.state !== "working") void call<typeof repo>(`/projects/${project.id}/repo`).then(setRepo, () => {});
   }, [project.id, thread?.state]);

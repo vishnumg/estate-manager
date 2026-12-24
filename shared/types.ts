@@ -24,6 +24,8 @@ export type Thread = {
   state: ThreadState;
   /** What it waits for, in a few words. */
   waits?: string;
+  /** The question itself. A command is shown in full by `waits`, so it can be allowed from a list. */
+  ask?: { id: string; kind: "command" | "other" };
   updatedAt: string;
 };
 
@@ -91,7 +93,10 @@ export type Workstream = {
   spentUsd: number;
   createdAt: string;
   finishedAt?: string;
+  /** When it last asked, delivered or ended, or else when it started. */
+  updatedAt: string;
   asks: WorkAsk[];
+  source: "You" | "Schedule" | "GitHub" | "Slack" | "Automation";
   /** Started by a schedule, GitHub or Slack, and which. */
   startedBy?: string;
 };
@@ -144,6 +149,8 @@ export type AppState = {
   threads: Thread[];
   workstreams: Workstream[];
   factories: Factory[];
+  /** When the Inbox was last left (`all`), and when each thread and workstream was last looked at. */
+  seen: Record<string, string>;
   /** Whether the factory runtime answers. */
   ofr: "up" | "down";
 };

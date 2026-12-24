@@ -42,7 +42,7 @@ test("a delivered workstream", () => {
 test("a plan that waits for approval", () => {
   const [task, seen] = upTo("gate_opened");
   const work = toWorkstream(task, null);
-  expect(work).toMatchObject({ state: "asks", about: "plan" });
+  expect(work).toMatchObject({ state: "asks", about: "plan", source: "You", updatedAt: work.asks[0]?.openedAt });
   expect(work.asks).toMatchObject([{ kind: "gate", prompt: "Approve this plan?", choices: ["approved", "changes"] }]);
   expect(toStages(task, seen, config).map((s) => s.state)).toEqual(["waits", "later"]);
   expect(toItems(task, seen, config).at(-1)).toMatchObject({ state: "waits", outputs: expect.stringContaining("One new page") });
