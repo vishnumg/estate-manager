@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, OFR, test, type World } from "./world.ts";
 
@@ -682,4 +682,44 @@ test("the app on a phone, signed in with a code and signed out again", async ({ 
     await phone.reload();
     await expect(phone.getByText("This address is not allowed.")).toBeVisible();
   });
+});
+
+test("the runtime: its log, its containers and its defaults", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  await world.installService();
+  await world.startOfrd();
+  await page.reload();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
+  await page.getByLabel("Folder", { exact: true }).fill(world.factory);
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("region", { name: "How work moves" })).toBeVisible();
+  await page.getByRole("link", { name: "New workstream" }).click();
+  await page.getByLabel("What should it do?").fill("Add a page\nfinish: plan | | Add a page");
+  await page.getByLabel("Value for MAP_TOKEN").fill("map-secret-1");
+  await page.getByRole("button", { name: "Save and start" }).click();
+  await expect(page.getByRole("region", { name: "Question" })).toContainText("Approve this plan?");
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Runtime" }).click();
+  await expect(page.getByText("Running, version")).toBeVisible();
+  const work = page.getByRole("region", { name: "Containers" }).getByRole("group", { name: "Add a page" });
+  await expect(work).toContainText(/plan, (awake|asleep), .*B/);
+  await page.getByLabel("Runs that work at the same time").fill("5");
+  await look(page, "runtime");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved. Restart the runtime to use them.")).toBeVisible();
+  expect(readFileSync(`${world.home}/ofrd.toml`, "utf8")).toMatch(/min_free_disk_gb = 0\nruns_at_once = 5\n$/);
+  await page.getByRole("button", { name: "Show log" }).click();
+  await expect(page.getByText("ofrd: listening on its socket")).toBeVisible();
+  await page.getByRole("button", { name: "Restart", exact: true }).click();
+  await expect.poll(() => existsSync(`${world.home}/restarts`)).toBe(true);
+  await expect(page.getByRole("button", { name: "Restart", exact: true })).toBeEnabled();
+  await work.getByRole("button", { name: "Stop it" }).click();
+  await expect(work).toHaveCount(0);
+  await world.killOfrd();
+  await expect(page.getByText("Not running")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
 });

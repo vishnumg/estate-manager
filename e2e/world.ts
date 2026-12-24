@@ -123,6 +123,26 @@ esac
   }
   pulls = () => readFileSync(join(this.home, "pulls"), "utf8");
 
+  /** Stand-ins for the programs that make ofrd a service. A restart is only written down, in `restarts`. */
+  async installService(): Promise<void> {
+    const bin = join(this.home, "services");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "journalctl"), "#!/bin/sh\necho 'ofrd: listening on its socket'\n", { mode: 0o755 });
+    writeFileSync(
+      join(bin, "systemctl"),
+      `#!/bin/sh
+case "$*" in
+  *show*) echo LoadState=loaded; echo UnitFileState=enabled; echo "ExecStart={ path=x ; argv[]=${OFR}/ofrd --config ${this.home}/ofrd.toml ; }";;
+  *restart*) echo again >> ${this.home}/restarts;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    this.signedIn = { ...this.signedIn, PATH: `${bin}:${this.signedIn.PATH ?? process.env.PATH}` };
+    await this.stopApp();
+    await this.startApp();
+  }
+
   /** The name of this computer in the stand-in for a Tailscale network. */
   readonly tailnet = "desk.tail1234.ts.net";
   #gate?: Server;

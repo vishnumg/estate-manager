@@ -14,6 +14,7 @@ import { Hub } from "./hub.ts";
 import { Ofr } from "./ofr.ts";
 import { Push } from "./push.ts";
 import { Remote, WayProblem } from "./remote.ts";
+import { Runtime } from "./runtime.ts";
 import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
 import type { Store } from "./store.ts";
@@ -73,6 +74,7 @@ const change = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("remove-start"), start: name }),
 ]) satisfies z.ZodType<DraftChange>;
 const usd = z.number().positive("a limit is more than $0").max(1e6).nullable();
+const many = z.int().min(0).max(99_999);
 const bodies = {
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
   noSecret: z.object({ for: secretFor }),
@@ -118,6 +120,7 @@ const bodies = {
     ]),
   }),
   draftChange: change,
+  defaults: z.object({ sleepMinutes: many.min(1), endDays: many.min(1), vcpus: many.min(1), memoryGb: many.min(1), freeDiskGb: many, runsAtOnce: many, silenceHours: many }),
 };
 
 /** The app's server: every route, behind the guard. */
@@ -136,6 +139,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   const threads = new Threads(store, hub, changed, { draft: (id) => drafts.place(id), ...threadOptions });
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
 
+  const runtime = new Runtime(ofr);
   const remote = new Remote(store, port, changed);
   const push = new Push(store, data, () => state());
 
@@ -400,6 +404,17 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
     const kinds = await read(c, bodies.alerts);
     store.update((d) => void Object.assign(d.alerts, kinds));
     changed();
+    return c.body(null, 204);
+  });
+
+  api.get("/runtime", async (c) => c.json(await runtime.view()));
+  api.get("/runtime/log", async (c) => c.json({ text: await runtime.log() }));
+  api.post("/runtime/restart", async (c) => {
+    await runtime.restart();
+    return c.body(null, 204);
+  });
+  api.put("/runtime/defaults", async (c) => {
+    await runtime.setDefaults(await read(c, bodies.defaults));
     return c.body(null, 204);
   });
 

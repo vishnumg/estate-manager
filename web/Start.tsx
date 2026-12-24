@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppState, Folder, NewProject as Ask, Project, SetupCheck } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { Command, Dot, Problem, useAction } from "./parts.tsx";
@@ -154,9 +154,13 @@ export function FolderPicker({ value, pick }: { value: string; pick: (path: stri
   const [at, setAt] = useState<Folder | null>(null);
   const [typed, setTyped] = useState(value);
   const { error, act } = useAction();
+  // An answer that comes late must not replace what was typed or opened since.
+  const latest = useRef(0);
   const open = (path: string) =>
     act(async () => {
+      const mine = ++latest.current;
       const found = await call<Folder>(`/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`);
+      if (mine !== latest.current) return;
       setAt(found);
       setTyped(found.path);
       pick(found.path);
@@ -171,6 +175,7 @@ export function FolderPicker({ value, pick }: { value: string; pick: (path: stri
           autoCapitalize="none"
           spellCheck={false}
           onChange={(e) => {
+            latest.current++;
             setTyped(e.target.value);
             pick(e.target.value);
           }}

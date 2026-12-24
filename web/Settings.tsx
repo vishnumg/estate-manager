@@ -6,6 +6,7 @@ const TABS = [
   ["secrets", "Secrets"],
   ["spending", "Spending"],
   ["phone", "Phone and alerts"],
+  ["runtime", "Runtime"],
 ] as const;
 
 /** The head of every settings screen. */

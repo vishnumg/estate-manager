@@ -410,3 +410,27 @@ export type DraftChange =
   | { kind: "start"; start: string; on?: boolean; cron?: string; request?: string }
   | { kind: "add-start"; name: string; cron: string; request: string }
   | { kind: "remove-start"; start: string };
+
+/** ofr's own settings, which a restart makes effective. For `freeDiskGb`, `runsAtOnce` and `silenceHours`, 0 means no limit. */
+export type RuntimeDefaults = {
+  sleepMinutes: number;
+  endDays: number;
+  vcpus: number;
+  memoryGb: number;
+  freeDiskGb: number;
+  runsAtOnce: number;
+  silenceHours: number;
+};
+/** The containers of one workstream together. */
+export type Container = { work: string; count: number; isAwake: boolean; bytes?: number };
+export type RuntimeView = {
+  /** Absent while it does not answer. */
+  version?: string;
+  spec?: string;
+  isService: boolean;
+  startsItself: boolean;
+  containers: Container[] | null;
+  /** Null when the app does not know the settings file. */
+  defaults: RuntimeDefaults | null;
+  problem?: string;
+};
