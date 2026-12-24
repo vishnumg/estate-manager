@@ -20,6 +20,8 @@ export class World {
   url = "";
   port = 0;
   model?: Awaited<ReturnType<typeof startModel>>;
+  /** What the app printed. */
+  said = "";
   #app?: ChildProcess;
   #ofrd?: ChildProcess;
 
@@ -50,13 +52,15 @@ export class World {
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         NO_PROXY: "127.0.0.1,localhost",
       },
-      stdio: ["ignore", "pipe", "inherit"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
+    for (const stream of [this.#app.stdout, this.#app.stderr]) stream?.on("data", (d) => (this.said += d));
     await new Promise<void>((ready, no) => {
       this.#app?.stdout?.on("data", (d) => String(d).includes("is ready") && ready());
       this.#app?.on("exit", (code) => no(new Error(`The app ended with ${code}`)));
     });
   }
+  savedByApp = () => readFileSync(join(this.home, ".local/share/estate-manager/state.json"), "utf8");
   stopApp = () => end(this.#app, "SIGTERM");
 
   async startOfrd(): Promise<void> {

@@ -4,6 +4,7 @@ name: small
 description: Plans a change, asks, and makes it.
 codeForges: [github]
 repositories: []
+secrets: [MAP_TOKEN]
 workerDefaults:
   model: stub-model
   runner: plain

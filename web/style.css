@@ -136,6 +136,7 @@ a.line:hover { background: #0b0b0c; color: var(--text); }
 }
 .field input { min-height: 44px; }
 .field textarea { min-height: 104px; resize: vertical; }
+.field textarea.value { min-height: 44px; font-family: var(--mono); font-size: 13px; -webkit-text-security: disc; }
 ::placeholder { color: #7d7d80; opacity: 1; }
 .error { color: var(--red); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .command { display: flex; align-items: center; gap: 10px; background: var(--raised); border-radius: 9px; padding: 4px 4px 4px 14px; min-height: 44px; }

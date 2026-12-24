@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppState, FactoryCheck, FeedItem, Project, RunDetail, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { call, useEvents, useLive, useSeen } from "./api.ts";
-import { ago, capital, clock, Command, Composer, Dot, FeedView, Following, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
+import { ago, capital, clock, Composer, Dot, FeedView, Following, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
+import { SecretValue, tidy } from "./Secrets.tsx";
 import { answerSays, linkTo } from "./Sidebar.tsx";
 
 /** One key for each press of Start, so that a press whose answer got lost can be repeated. */
@@ -24,14 +25,22 @@ export function NewWorkstream({ state, project }: { state: AppState; project: Pr
   const factory = state.factories.find((f) => f.name === picked) ?? state.factories[0];
   const [prompt, setPrompt] = useState(() => sessionStorage.getItem(draft) ?? "");
   const [check, setCheck] = useState<FactoryCheck | null>(null);
+  const [values, setValues] = useState<Values>({});
   const { busy, error, act } = useAction();
   const start = useKey();
   useEffect(() => sessionStorage.setItem(draft, prompt), [prompt, draft]);
   // A changed request is another one.
   useEffect(() => start.renew(), [prompt, factory?.name]);
-  const look = async (name: string) => setCheck(await call<FactoryCheck>(`/factories/${encodeURIComponent(name)}/check?project=${project.id}`));
+  const look = async (name: string) => {
+    const found = await call<FactoryCheck>(`/factories/${encodeURIComponent(name)}/check?project=${project.id}`);
+    setCheck(found);
+    return found;
+  };
+  const saving = check?.missing.filter((m) => values[m.names[0] ?? ""]?.trim()) ?? [];
+  const lacks = check?.ready === false && !check.missing.filter((m) => m.required).every((m) => saving.includes(m));
   useEffect(() => {
     setCheck(null);
+    setValues({});
     if (factory) void look(factory.name).catch(() => {});
   }, [factory?.name, state.ofr]);
   return (
@@ -60,6 +69,15 @@ export function NewWorkstream({ state, project }: { state: AppState; project: Pr
               onSubmit={(e) => {
                 e.preventDefault();
                 void act(async () => {
+                  if (check && saving.length) {
+                    for (const m of saving) {
+                      const name = m.names[0] ?? "";
+                      await call(`/secrets/${encodeURIComponent(name)}`, { for: m.for, value: tidy(values[name] ?? "") }, "PUT");
+                    }
+                    setValues({});
+                    const left = await look(factory.name);
+                    if (!left.ready) throw new Error("Saved, but something is still missing.");
+                  }
                   const work = await call<Workstream>("/workstreams", { factory: factory.name, project: project.id, prompt, key: start.key });
                   sessionStorage.removeItem(draft);
                   go(`/p/${project.id}/w/${work.id}`);
@@ -90,15 +108,15 @@ export function NewWorkstream({ state, project }: { state: AppState; project: Pr
                 What should it do?
                 <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} autoFocus />
               </label>
-              {check && !check.ready && <Missing factory={factory.name} check={check} again={() => look(factory.name)} />}
+              {check && !check.ready && <Missing factory={factory.name} check={check} values={values} change={setValues} />}
               <Problem text={error} />
               <div className="row wrap">
                 <span className="soft small grow">
                   {project.repo ? `Works on ${project.repo} on GitHub.` : "This project is not on GitHub, so the factory starts without its files."}{" "}
                   <Link to="/factories">Add a factory</Link>
                 </span>
-                <button type="submit" className="button main" disabled={busy || !prompt.trim() || check?.ready === false || state.ofr === "down"}>
-                  {busy ? "Starting" : "Start"}
+                <button type="submit" className="button main" disabled={busy || !prompt.trim() || lacks || state.ofr === "down"}>
+                  {busy ? "Starting" : saving.length ? "Save and start" : "Start"}
                 </button>
               </div>
             </form>
@@ -109,34 +127,34 @@ export function NewWorkstream({ state, project }: { state: AppState; project: Pr
   );
 }
 
-function Missing({ factory, check, again }: { factory: string; check: FactoryCheck; again: () => Promise<unknown> }) {
-  const { busy, error, act } = useAction();
+/** Values typed for what a factory lacks, by the first name that would do. */
+type Values = Record<string, string>;
+
+function Missing(props: { factory: string; check: FactoryCheck; values: Values; change: (v: Values) => void }) {
+  const { factory, check, values, change } = props;
+  const needed = check.missing.filter((m) => m.required);
   return (
     <section className="card asks" aria-label="Missing secrets">
       <h2>
-        {factory} needs {check.missing.length === 1 ? "one thing" : `${check.missing.length} things`} before it can start
+        {factory} needs {needed.length === 1 ? "one thing" : `${needed.length} things`} before it can start
       </h2>
       {check.missing.map((m) => {
         const name = m.names[0] ?? "";
         return (
           <div key={name} className="col" style={{ gap: 6 }}>
+            <SecretValue label={`Value for ${name}${m.required ? "" : " (optional)"}`} value={values[name] ?? ""} change={(v) => change({ ...values, [name]: v })} />
             <p className="soft small">
               {m.login
-                ? "A token of its own, so that factories can use Claude. Make one with claude setup-token, and give it to the first command below."
-                : `${name}${m.workers.length ? `, used by ${m.workers.join(", ")}` : ""}. The command asks for the value, which stays on this computer.`}
-              {m.error && ` ${m.error}`}
+                ? "Lets factories use Claude. Make one by running claude setup-token in a terminal. All factories use it."
+                : m.clones
+                  ? "Only needed for a private repository. All factories use it."
+                  : `${m.workers.length ? `Used by ${m.workers.join(", ")}. ` : ""}${m.for.kind === "factory" ? `Kept for ${factory} only.` : "All factories use it."}`}{" "}
+              {m.error}
             </p>
-            <Command>{`ofrd-service secret set ${name}`}</Command>
           </div>
         );
       })}
-      <Command>ofrd-service restart</Command>
-      <Problem text={error} />
-      <div>
-        <button type="button" className="button" disabled={busy} onClick={() => void act(again)}>
-          Check again
-        </button>
-      </div>
+      <p className="soft small">Kept on this computer and never shown again. Settings has a list of them.</p>
     </section>
   );
 }
@@ -407,6 +425,11 @@ function CutOff({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Prom
           Stop here
         </button>
       </div>
+      {/secret/i.test(ask.prompt) && (
+        <p className="small">
+          <Link to="/settings/secrets">Set the secret</Link>, then try again. Nothing has to restart.
+        </p>
+      )}
       <Problem text={error} />
     </section>
   );

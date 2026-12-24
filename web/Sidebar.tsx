@@ -105,6 +105,9 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
         <Link to="/factories" className="item" {...here("/factories")}>
           Factories
         </Link>
+        <Link to="/settings/secrets" className="item" {...here("/settings")}>
+          Settings
+        </Link>
       </div>
     </nav>
   );

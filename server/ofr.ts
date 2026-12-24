@@ -81,6 +81,9 @@ export class Ofr {
   post<T>(path: string, body: unknown = {}, headers: Record<string, string> = {}): Promise<T> {
     return this.#call("POST", path, body, headers);
   }
+  put<T>(path: string, body: unknown): Promise<T> {
+    return this.#call("PUT", path, body);
+  }
   delete<T>(path: string): Promise<T> {
     return this.#call("DELETE", path);
   }

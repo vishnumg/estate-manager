@@ -2,6 +2,7 @@ import type { AppState, Project, Thread, Workstream } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { ago, Dot, money, Problem, Top, useAction, useNow } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
+import { ProjectSecrets } from "./Secrets.tsx";
 import { isWork, linkTo, needsYou, threadSays, workSays } from "./Sidebar.tsx";
 
 function Line({ item, now }: { item: Thread | Workstream; now: number }) {
@@ -86,7 +87,7 @@ export function Home({ state, project }: { state: AppState; project: Project }) 
   );
 }
 
-export function ProjectSettings({ project }: { project: Project }) {
+export function ProjectSettings({ state, project }: { state: AppState; project: Project }) {
   const { busy, error, act } = useAction();
   return (
     <>
@@ -103,6 +104,7 @@ export function ProjectSettings({ project }: { project: Project }) {
             <dt>GitHub</dt>
             <dd>{project.repo ?? "Not connected"}</dd>
           </dl>
+          <ProjectSecrets state={state} project={project} />
           <section className="card">
             <h2>Remove this project</h2>
             <p className="soft">

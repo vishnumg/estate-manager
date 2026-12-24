@@ -3,6 +3,7 @@ import type { Factory, FactoryCheck, Project, RunDetail, WorkAnswer, Workstream,
 import { Problem } from "./errors.ts";
 import type { Hub } from "./hub.ts";
 import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
+import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
 import { pullRequests, runFeed, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
 
@@ -86,7 +87,7 @@ export class Workstreams {
 
   /** What the factory lacks to work on the project. */
   async check(factory: string, project: string): Promise<FactoryCheck> {
-    type Missing = { names: string[]; role: string; required: boolean; workers?: string[]; error?: string };
+    type Missing = { names: string[]; role: NonNullable<Need["role"]>; required: boolean; workers?: string[]; error?: string };
     const answer = await this.#ofr.post<{ ready: boolean; missing: Missing[] }>(`/factories/${encodeURIComponent(factory)}/check`, {
       repos: this.#repos(this.#project(project)),
     });
@@ -95,6 +96,9 @@ export class Workstreams {
       missing: answer.missing.map((m) => ({
         names: m.names,
         login: m.role === "harnessLogin",
+        for: placeFor(m.names[0] ?? "", m.role, factory),
+        required: m.required,
+        clones: m.role === "cloneToken",
         workers: m.workers ?? [],
         ...(m.error && { error: m.error }),
       })),

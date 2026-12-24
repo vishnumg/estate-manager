@@ -28,13 +28,7 @@ Run `./install.sh` again after a `git pull` to update both.
 | `estate-manager run` | Run it in the terminal, without systemd |
 | `estate-manager uninstall` | Remove the service and the command, and keep the data |
 
-Factories use Claude with a token of their own. Make one with `claude setup-token`, then:
-
-```sh
-ofrd-service secret set CLAUDE_CODE_OAUTH_TOKEN
-ofrd-service secret set GITHUB_TOKEN
-ofrd-service restart
-```
+Factories use Claude with a token of their own. Make one with `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN` in Settings, or when the first workstream asks for it. Do the same with `GITHUB_TOKEN` for factories that work on GitHub.
 
 ## Where things are
 

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, OFR, test, type World } from "./world.ts";
@@ -128,8 +129,10 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
 
   await page.getByRole("link", { name: "New workstream" }).click();
   await page.getByLabel("What should it do?").fill("Add a page\nfinish: plan | | Add a page");
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await page.getByLabel("Value for MAP_TOKEN").fill("map-secret-1\n");
   await look(page, "new-workstream");
-  await page.getByRole("button", { name: "Start" }).click();
+  await page.getByRole("button", { name: "Save and start" }).click();
   const ask = page.getByRole("region", { name: "Question" });
   await expect(ask).toContainText("Approve this plan?");
   await expect(page.getByText("Waiting: plan")).toBeVisible();
@@ -145,6 +148,28 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await page.getByRole("region", { name: "build" }).getByRole("link", { name: "Open the full run" }).click();
   await expect(page.getByText("Container ready: ubuntu:24.04")).toBeVisible();
   await look(page, "run");
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const secret = page.getByRole("row", { name: /MAP_TOKEN/ });
+  await expect(secret).toContainText("small factory");
+  await expect(page.getByRole("row", { name: /CLAUDE_CODE_OAUTH_TOKEN/ })).toContainText("Set where ofr starts");
+  await look(page, "secrets");
+  await page.getByRole("button", { name: "Remove MAP_TOKEN" }).click();
+  await page.getByRole("button", { name: "Remove for good" }).click();
+  await expect(secret).toContainText("Missing");
+  await page.getByRole("button", { name: "Add a secret" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("not a name");
+  await page.getByRole("textbox", { name: "Value" }).fill("map-secret-2");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText("cannot name a secret");
+  await page.getByRole("textbox", { name: "Name" }).fill("MAP_TOKEN");
+  await look(page, "secret-new");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(secret).toContainText("Everything");
+  await expect(secret).toContainText("Set");
+  expect(await page.content()).not.toContain("map-secret");
+  expect(world.said).not.toContain("map-secret");
+  expect(world.savedByApp()).not.toContain("map-secret");
 
   await page.getByRole("link", { name: "New workstream" }).click();
   await page.getByLabel("What should it do?").fill("Add a page again\nfinish: plan | | Add a page");
@@ -191,6 +216,28 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await expect(page.locator(".feed").getByText(/^Stopped/)).toBeVisible();
 });
 
+test("a secret for one project", async ({ page, world }) => {
+  test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
+  execFileSync("git", ["init", "-q", world.project]);
+  execFileSync("git", ["-C", world.project, "remote", "add", "origin", "https://github.com/Some-One/Star-Atlas.git"]);
+  await world.startOfrd();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Project settings" }).click();
+  const mine = page.getByRole("region", { name: "Secrets for this project" });
+  await mine.getByRole("button", { name: "Add a secret" }).click();
+  await mine.getByRole("textbox", { name: "Name" }).fill("MAP_TOKEN");
+  await mine.getByRole("textbox", { name: "Value" }).fill("one\ntwo");
+  await mine.getByRole("button", { name: "Save" }).click();
+  await expect(mine).toContainText("Used here instead of the shared one");
+  await look(page, "project-settings");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("row", { name: /MAP_TOKEN/ })).toContainText("star-atlas project");
+  await page.getByRole("button", { name: "Replace MAP_TOKEN" }).click();
+  await page.getByRole("textbox", { name: "Value" }).fill("three");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("textbox", { name: "Value" })).toHaveCount(0);
+});
+
 test("alerts, when one looks elsewhere", async ({ page, world }) => {
   await page.context().grantPermissions(["notifications"]);
   await page.addInitScript(() => {
@@ -214,7 +261,7 @@ test("alerts, when one looks elsewhere", async ({ page, world }) => {
   await page.getByRole("link", { name: "New thread" }).click();
   await write(page, "Message Claude Code", "run: touch one");
   await expect(page.getByRole("region", { name: "Permission" })).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(["Run touch one?"]);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(["Run touch one?"]);
   await page.reload();
   await expect(page.getByRole("region", { name: "Permission" })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([]);

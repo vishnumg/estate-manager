@@ -156,7 +156,29 @@ export type AppState = {
 };
 
 /** A secret that a factory lacks. Any one of the names is enough. */
-export type SecretNeed = { names: string[]; login: boolean; workers: string[]; error?: string };
+export type SecretNeed = {
+  names: string[];
+  login: boolean;
+  /** Where its value belongs. */
+  for: SecretFor;
+  /** Without it, the workstream cannot start. */
+  required: boolean;
+  /** Clones repositories, so every factory uses the same one. */
+  clones: boolean;
+  workers: string[];
+  error?: string;
+};
+export type SecretFor = { kind: "everything" } | { kind: "factory"; factory: string } | { kind: "project"; repo: string };
+/** A secret's name and place. Its value never leaves ofrd. */
+export type SecretRow = {
+  name: string;
+  for: SecretFor;
+  usedBy: string[];
+  /** Set in the app, found elsewhere by ofrd, or not there. */
+  state: "set" | "environment" | "infisical" | "missing" | "unreadable";
+  error?: string;
+};
+export type SecretsView = { rows: SecretRow[] };
 export type FactoryCheck = { ready: boolean; missing: SecretNeed[] };
 export type WorkAnswer = { choice?: string; text?: string };
 

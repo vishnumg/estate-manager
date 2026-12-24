@@ -9,6 +9,7 @@ import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
 import { guard } from "./guard.ts";
 import { Hub } from "./hub.ts";
 import { Ofr } from "./ofr.ts";
+import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
 import type { Store } from "./store.ts";
 import { type ThreadOptions, Threads } from "./threads.ts";
@@ -27,7 +28,14 @@ export type AppOptions = {
 const words = z.string().max(200_000);
 const short = z.string().max(500);
 const mode = z.enum(["default", "acceptEdits", "plan"]);
+const secretFor = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("everything") }),
+  z.object({ kind: z.literal("factory"), factory: short.min(1) }),
+  z.object({ kind: z.literal("project"), repo: short.min(1) }),
+]);
 const bodies = {
+  secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
+  noSecret: z.object({ for: secretFor }),
   project: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("github"), repo: short }),
     z.object({ kind: z.literal("new"), name: short, isPublic: z.boolean(), about: words }),
@@ -199,6 +207,17 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     return c.body(null, 204);
   });
   api.get("/factories/:name/check", async (c) => c.json(await work.check(c.req.param("name"), c.req.query("project") ?? "")));
+
+  api.get("/secrets", async (c) => c.json(await readSecrets(ofr, work.factories.map((f) => f.name), store.data.projects)));
+  api.put("/secrets/:name", async (c) => {
+    const b = await read(c, bodies.secret);
+    await setSecret(ofr, c.req.param("name"), b.for, b.value);
+    return c.body(null, 204);
+  });
+  api.delete("/secrets/:name", async (c) => {
+    await removeSecret(ofr, c.req.param("name"), (await read(c, bodies.noSecret)).for);
+    return c.body(null, 204);
+  });
 
   api.post("/workstreams", async (c) => {
     const b = await read(c, bodies.work);
