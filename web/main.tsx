@@ -14,7 +14,7 @@ import { NewProject, Setup } from "./Start.tsx";
 import { NewThread, ThreadScreen } from "./Threads.tsx";
 import { Top } from "./parts.tsx";
 import { go, Link, usePath } from "./router.tsx";
-import { needsYou, Sidebar } from "./Sidebar.tsx";
+import { inboxCount, Sidebar } from "./Sidebar.tsx";
 import { NewWorkstream, RunScreen, WorkstreamScreen } from "./Work.tsx";
 import "./style.css";
 
@@ -26,7 +26,7 @@ function App() {
   const [, first = "", id = "", kind = "", thing = "", , run = ""] = path.split("/").map(decodeURIComponent);
   const project = state?.projects.find((p) => first === "p" && p.id === id);
   useAlerts(state);
-  const waiting = state ? needsYou(state).length : 0;
+  const waiting = state ? inboxCount(state) : 0;
 
   useEffect(() => {
     document.title = `${waiting ? `(${waiting}) ` : ""}${project ? `${project.name}, ` : ""}Estate Manager`;

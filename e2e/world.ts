@@ -4,6 +4,7 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { test as base } from "@playwright/test";
 import { startModel } from "./model.ts";
@@ -62,6 +63,17 @@ export class World {
   }
   savedByApp = () => readFileSync(join(this.home, ".local/share/estate-manager/state.json"), "utf8");
   stopApp = () => end(this.#app, "SIGTERM");
+
+  /** As if ofrd had been off that long: its schedules were due that much earlier. */
+  sleepForWeeks(weeks: number): void {
+    const db = new DatabaseSync(join(this.home, "ofr", "ofr.db"));
+    for (const row of db.prepare("SELECT rowid, body FROM schedules").all() as { rowid: number; body: string }[]) {
+      const state = JSON.parse(row.body) as { next: string };
+      state.next = new Date(Date.parse(state.next) - weeks * 7 * 24 * 3600_000).toISOString();
+      db.prepare("UPDATE schedules SET body = ? WHERE rowid = ?").run(JSON.stringify(state), row.rowid);
+    }
+    db.close();
+  }
 
   /** Puts a folder in a repository of the stand-in for GitHub, as a new commit. */
   pushToGitHub(repo: string, folder: string, from: string): void {

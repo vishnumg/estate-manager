@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppState, SpendingLimit, Thread, Workstream } from "../shared/types.ts";
+import type { AppState, Missed, SpendingLimit, Thread, Workstream } from "../shared/types.ts";
 import { AlertsSwitch } from "./alerts.tsx";
 import { call } from "./api.ts";
 import { ago, dollars, Dot, Problem, Top, useAction, useNow } from "./parts.tsx";
@@ -64,6 +64,36 @@ function Waiting({ item, state, now }: { item: Thread | Workstream; state: AppSt
   );
 }
 
+const day = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+
+/** Something that did not start, because the computer was off. */
+export function MissedStart({ missed: m }: { missed: Missed }) {
+  const { busy, error, act } = useAction();
+  const answer = (action: string) => void act(() => call(`/missed/${encodeURIComponent(m.id)}`, { action }));
+  return (
+    <section className="card waiting" aria-label={`Missed: ${m.title}`}>
+      <div className="row wrap">
+        <Dot state="asks" />
+        <div className="grow" style={{ flexBasis: 220 }}>
+          <div className="says">{m.count === 1 ? `${m.title} did not start` : `${m.title} did not start ${m.count} times`}</div>
+          <div className="soft small">
+            <Link to={`/factories/${encodeURIComponent(m.factory)}/starts`}>{m.factory}</Link>, the computer was off on {day(m.dueAt)}
+          </div>
+        </div>
+        <div className="row" style={{ gap: 10 }}>
+          <button type="button" className="button" disabled={busy} onClick={() => answer("skip")}>
+            Skip
+          </button>
+          <button type="button" className="button main" disabled={busy} onClick={() => answer("run")}>
+            {m.count === 1 ? "Run it now" : "Run once now"}
+          </button>
+        </div>
+      </div>
+      <Problem text={error} />
+    </section>
+  );
+}
+
 const WEEKS = 14 * 24 * 3600_000;
 
 export function Inbox({ state }: { state: AppState }) {
@@ -88,9 +118,12 @@ export function Inbox({ state }: { state: AppState }) {
           )}
           <section className="col" style={{ gap: 12 }} aria-label="Needs you">
             <h2>Needs you</h2>
-            {waiting.length === 0 && <p className="soft">Nothing waits for you.</p>}
+            {waiting.length + state.missed.length === 0 && <p className="soft">Nothing waits for you.</p>}
             {waiting.map((x) => (
               <Waiting key={x.id} item={x} state={state} now={now} />
+            ))}
+            {state.missed.map((m) => (
+              <MissedStart key={m.id} missed={m} />
             ))}
           </section>
           {since.length > 0 && (

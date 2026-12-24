@@ -6,7 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { AppEvent, AppState, Project } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
-import { fire, listFiles, readFactory, readFile, readStarts, saveFiles, setUpdates, update } from "./factories.ts";
+import { answerMissed, fire, listFiles, readFactory, readFile, readStarts, saveFiles, setPaused, setUpdates, update } from "./factories.ts";
 import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
 import { guard } from "./guard.ts";
 import { Hub } from "./hub.ts";
@@ -60,6 +60,8 @@ const bodies = {
   seen: z.object({ id: short.optional() }),
   files: z.object({ files: z.array(z.object({ path: z.string().min(1).max(4096), text: z.string().max(2_000_000), base: short })).min(1).max(200) }),
   factory: z.union([z.object({ path: z.string().min(1).max(4096) }), z.object({ github: z.string().min(1).max(1000) })]),
+  paused: z.object({ paused: z.boolean() }),
+  missed: z.object({ action: z.enum(["run", "skip"]) }),
   updates: z.object({ on: z.boolean() }),
 };
 
@@ -81,6 +83,7 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     threads: store.data.threads,
     workstreams: work.list,
     factories: work.factories,
+    missed: work.missed,
     seen: store.data.seen,
     ofr: work.up ? "up" : "down",
   });
@@ -231,6 +234,15 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     const task = await fire(ofr, c.req.param("name"), c.req.param("automation"));
     await work.refresh();
     return c.json({ id: task.id }, 201);
+  });
+  api.put("/factories/:name/starts/:automation/paused", async (c) => {
+    await setPaused(ofr, c.req.param("name"), c.req.param("automation"), (await read(c, bodies.paused)).paused);
+    return c.body(null, 204);
+  });
+  api.post("/missed/:id", async (c) => {
+    await answerMissed(ofr, c.req.param("id"), (await read(c, bodies.missed)).action);
+    await work.refresh();
+    return c.body(null, 204);
   });
   api.get("/factories/:name/files", async (c) => c.json(await listFiles(ofr, c.req.param("name"))));
   api.get("/factories/:name/file", async (c) => c.json(await readFile(ofr, c.req.param("name"), c.req.query("path") ?? "")));

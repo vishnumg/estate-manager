@@ -3,7 +3,7 @@ import type { Delivered, FeedItem, StageState, WorkAsk, WorkItem, WorkRun, Works
 import { Feed } from "./feed.ts";
 import type { Activity, Config, Question, Run, Stage, Task } from "./ofr.ts";
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const words = (name: string) => name.replaceAll("-", " ").replaceAll("_", " ");
 
 export function toWorkstream(task: Task, project: string | null): Workstream {
@@ -18,6 +18,7 @@ export function toWorkstream(task: Task, project: string | null): Workstream {
     prompt: task.prompt,
     state,
     about: aboutOf(task, state),
+    ...(state === "working" && queued(task)),
     spentUsd: task.costUsd ?? task.runs.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
     ...(task.limitUsd !== undefined && { limitUsd: task.limitUsd }),
     createdAt: task.createdAt,
@@ -27,6 +28,12 @@ export function toWorkstream(task: Task, project: string | null): Workstream {
     source: !t ? "You" : t.schedule ? "Schedule" : t.provider === "github" ? "GitHub" : t.provider === "slack" ? "Slack" : "Automation",
     ...(t && { startedBy: `${t.schedule ? "the schedule" : { github: "GitHub, for", slack: "Slack, for" }[t.provider ?? ""] ?? "the automation"} ${t.automation}`, automation: t.automation }),
   };
+}
+
+/** ofrd lets only some runs work at once. The others say why they wait. */
+function queued(task: Task): { queued: string } | undefined {
+  const last = task.runs.findLast((r) => !r.finishedAt && !r.scorer);
+  return last?.state === "QUEUED" && last.reason ? { queued: last.reason } : undefined;
 }
 
 const cutOff = (task: Task) => task.runs.find((r) => r.state === "ERROR" && r.reason?.startsWith("interrupted"));
@@ -124,6 +131,7 @@ function runState(r: Run, waits: boolean, past: boolean): WorkRun["state"] {
   if (r.state === "FAILED" || r.state === "ERROR") return "failed";
   if (r.state === "CANCELLED") return "stopped";
   if (waits || r.state === "BLOCKED") return "waits";
+  if (r.state === "QUEUED" && r.reason && !past) return "queued";
   // ofrd keeps a stage's run open for follow-ups after the stage is over.
   return past ? "done" : "working";
 }

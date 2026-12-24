@@ -1,9 +1,10 @@
 import { userInfo } from "node:os";
-import type { Arrival, Automation, Factory, FactoryFile, FactoryFileText, FactoryPage, FactorySpending, FactoryStage, StartsView } from "../shared/types.ts";
+import type { Arrival, Automation, Factory, FactoryFile, FactoryFileText, FactoryPage, FactorySpending, FactoryStage, Missed, StartsView } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Config, FactoryView, NetworkPolicy, Ofr, Stage, Task } from "./ofr.ts";
+import { tooOld } from "./ofr.ts";
 import type { Need } from "./secrets.ts";
-import { stageOrder, words } from "./work-view.ts";
+import { capital, stageOrder, words } from "./work-view.ts";
 
 const at = (name: string) => `/factories/${encodeURIComponent(name)}`;
 
@@ -110,6 +111,7 @@ type AutomationView = {
   name: string;
   displayName?: string;
   enabled: boolean;
+  paused?: boolean;
   target: { stage?: string; worker?: string };
   triggers: { provider: string; event: string; cron?: string; nextFire?: string; url?: string }[];
 };
@@ -138,6 +140,7 @@ const toAutomation = (a: AutomationView): Automation => {
     name: a.name,
     title: a.displayName ?? words(a.name),
     on: a.enabled,
+    paused: a.paused ?? false,
     ...(target && { target: words(target) }),
     triggers: a.triggers.map((t) => ({
       provider: t.provider,
@@ -164,6 +167,23 @@ export const fire = (ofr: Ofr, factory: string, automation: string): Promise<Tas
 
 /** The first line about a factory with errors names a command to run in a terminal. What is wrong comes after it. */
 const withoutCommand = (text: string, instead = "") => text.replace(/^the factory at .*\n/, instead);
+
+export const setPaused = (ofr: Ofr, factory: string, automation: string, paused: boolean): Promise<unknown> =>
+  ofr.put(`${at(factory)}/automations/${encodeURIComponent(automation)}/paused`, { paused }).catch(tooOld);
+
+type MissedView = { id: string; factory: string; automation: string; dueAt: string; count: number };
+/** An older ofrd forgets what it missed. */
+export const readMissed = async (ofr: Ofr): Promise<Missed[]> =>
+  (await ofr.get<MissedView[]>("/missed").catch((e) => (e instanceof Problem && e.status === 404 ? [] : Promise.reject(e)))).map((m) => ({
+    id: m.id,
+    factory: m.factory,
+    automation: m.automation,
+    title: capital(words(m.automation)),
+    dueAt: m.dueAt,
+    count: m.count,
+  }));
+export const answerMissed = (ofr: Ofr, id: string, action: "run" | "skip"): Promise<unknown> =>
+  ofr.post(`/missed/${encodeURIComponent(id)}`, { action, by: userInfo().username });
 
 type FileView = { path: string; size: number; sha256: string };
 

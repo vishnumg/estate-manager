@@ -1,12 +1,12 @@
 import type { IncomingMessage } from "node:http";
 import { userInfo } from "node:os";
-import type { Factory, FactoryCheck, FactorySpending, Limits, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
+import type { Factory, FactoryCheck, FactorySpending, Limits, Missed, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Hub } from "./hub.ts";
 import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
 import { tooOld } from "./ofr.ts";
 import { githubPlace } from "../shared/github.ts";
-import { toFactory } from "./factories.ts";
+import { readMissed, toFactory } from "./factories.ts";
 import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
 import { pullRequests, runFeed, shownAs, toDelivered, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
@@ -35,6 +35,7 @@ export class Workstreams {
   up = false;
   factories: Factory[] = [];
   list: Workstream[] = [];
+  missed: Missed[] = [];
 
   constructor(ofr: Ofr, store: Store, hub: Hub, changed: () => void, options: WorkOptions = {}) {
     this.#ofr = ofr;
@@ -221,7 +222,12 @@ export class Workstreams {
 
   async #read(): Promise<void> {
     try {
-      const [tasks, factories] = await Promise.all([this.#ofr.get<Task[]>("/tasks?limit=200"), this.#ofr.get<FactoryView[]>("/factories")]);
+      const [tasks, factories, missed] = await Promise.all([
+        this.#ofr.get<Task[]>("/tasks?limit=200"),
+        this.#ofr.get<FactoryView[]>("/factories"),
+        readMissed(this.#ofr),
+      ]);
+      this.missed = missed;
       this.up = true;
       // Test runs of an improvement round are not somebody's work.
       this.#tasks = tasks.filter((t) => !t.trial);
@@ -232,7 +238,7 @@ export class Workstreams {
       this.up = false;
       if (!(error instanceof Problem)) console.error(error);
     }
-    const now = JSON.stringify([this.up, this.factories, this.list]);
+    const now = JSON.stringify([this.up, this.factories, this.list, this.missed]);
     if (now === this.#last) return;
     this.#last = now;
     this.#changed();

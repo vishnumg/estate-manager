@@ -4,6 +4,7 @@ import type { AppState, Automation, Factory, FactoryFile, FactoryFileText, Facto
 import { call } from "./api.ts";
 import { ago, dollars, Dot, money, Problem, Top, useAction, useNow } from "./parts.tsx";
 import { placeOf } from "./Factories.tsx";
+import { MissedStart } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
 import { linkTo } from "./Sidebar.tsx";
 
@@ -429,17 +430,20 @@ function Files({ state, factory: { name, github }, file }: { state: AppState; fa
 const PROVIDER: Record<string, string> = { github: "GitHub", slack: "Slack", webhook: "Webhook" };
 
 function Starts({ state, name }: { state: AppState; name: string }) {
-  const { found, error } = useRead<StartsView>(`/factories/${encodeURIComponent(name)}/starts`, [state.ofr, state.workstreams.length, JSON.stringify(state.factories)]);
+  const { found, error, read } = useRead<StartsView>(`/factories/${encodeURIComponent(name)}/starts`, [state.ofr, state.workstreams.length, JSON.stringify(state.factories)]);
   const now = useNow();
   if (!found) return <div className="middle">{state.ofr === "up" && <Problem text={error} />}</div>;
   return (
     <div className="scroll">
       <div className="page" style={{ gap: 20 }}>
         <p className="soft small">
-          {found.automations.length ? "Times are yours. The computer has to be on for a start." : "Nothing starts this factory by itself. Its automations folder says what does."}
+          {found.automations.length ? "Times are yours. A start that the computer slept through waits for you in the Inbox." : "Nothing starts this factory by itself. Its automations folder says what does."}
         </p>
+        {state.missed.filter((m) => m.factory === name).map((m) => (
+          <MissedStart key={m.id} missed={{ ...m, title: found.automations.find((a) => a.name === m.automation)?.title ?? m.title }} />
+        ))}
         {found.automations.map((a) => (
-          <Start key={a.name} factory={name} automation={a} state={state} now={now} />
+          <Start key={a.name} factory={name} automation={a} state={state} now={now} read={read} />
         ))}
         {found.arrivals.length > 0 && (
           <section aria-label="What arrived" className="col" style={{ gap: 8 }}>
@@ -475,14 +479,14 @@ function Starts({ state, name }: { state: AppState; name: string }) {
   );
 }
 
-function Start({ factory, automation: a, state, now }: { factory: string; automation: Automation; state: AppState; now: number }) {
+function Start({ factory, automation: a, state, now, read }: { factory: string; automation: Automation; state: AppState; now: number; read: () => Promise<void> }) {
   const { busy, error, act } = useAction();
   const last = state.workstreams.filter((w) => w.factory === factory && w.automation === a.name).sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
   const next = a.triggers.find((t) => t.next)?.next;
   return (
     <section className="card" aria-label={a.title}>
       <div className="row wrap">
-        <div className="grow">
+        <div className="grow" style={{ flexBasis: 220 }}>
           <h2>{a.title}</h2>
           <p className="soft small">
             {a.triggers.map((t) => (t.cron ? scheduleSays(t.cron, t.next) : `${PROVIDER[t.provider] ?? t.provider}: ${t.event}`)).join(", ") || "Only by hand"}
@@ -490,8 +494,23 @@ function Start({ factory, automation: a, state, now }: { factory: string; automa
           </p>
         </div>
         <span className="row small" style={{ gap: 8 }}>
-          <Dot state={a.on ? "done" : "stopped"} /> {a.on ? "On" : "Off"}
+          <Dot state={a.on && !a.paused ? "done" : "stopped"} /> {a.paused ? "Paused" : a.on ? "On" : "Off"}
         </span>
+        {(a.on || a.paused) && (
+          <button
+            type="button"
+            className="button"
+            disabled={busy || state.ofr === "down"}
+            onClick={() =>
+              void act(async () => {
+                await call(`/factories/${encodeURIComponent(factory)}/starts/${encodeURIComponent(a.name)}/paused`, { paused: !a.paused }, "PUT");
+                await read();
+              })
+            }
+          >
+            {a.paused ? "Resume" : "Pause"}
+          </button>
+        )}
         <button
           type="button"
           className="button"
@@ -503,7 +522,7 @@ function Start({ factory, automation: a, state, now }: { factory: string; automa
             })
           }
         >
-          {busy ? "Starting" : "Run now"}
+          Run now
         </button>
       </div>
       <p className="soft small">

@@ -94,6 +94,8 @@ export type Workstream = {
   state: WorkState;
   /** The stage it is in, or why it ended. */
   about: string;
+  /** Why it waits, when too many runs work already. */
+  queued?: string;
   spentUsd: number;
   /** Where it stops and asks. */
   limitUsd?: number;
@@ -115,7 +117,7 @@ export type WorkRun = {
   id: string;
   worker: string;
   stage?: string;
-  state: "working" | "waits" | "interrupted" | "done" | "failed" | "stopped";
+  state: "working" | "queued" | "waits" | "interrupted" | "done" | "failed" | "stopped";
   reason?: string;
   spentUsd: number;
   startedAt: string;
@@ -214,12 +216,16 @@ export type Automation = {
   name: string;
   title: string;
   on: boolean;
+  /** Stopped here, while its file still says that it is on. */
+  paused: boolean;
   /** The stage or worker it starts with, when it is not the usual start. */
   target?: string;
   triggers: { provider: string; event: string; cron?: string; next?: string; url?: string }[];
 };
 /** An event that reached this computer. */
 export type Arrival = { id: string; at: string; from: string; event: string; result: string; started: string[] };
+/** Starts of one schedule that did not happen, because the computer was off. */
+export type Missed = { id: string; factory: string; automation: string; title: string; /** The last of them. */ dueAt: string; count: number };
 export type StartsView = { automations: Automation[]; arrivals: Arrival[] };
 
 export type AppState = {
@@ -227,6 +233,7 @@ export type AppState = {
   threads: Thread[];
   workstreams: Workstream[];
   factories: Factory[];
+  missed: Missed[];
   /** When the Inbox was last left (`all`), and when each thread and workstream was last looked at. */
   seen: Record<string, string>;
   /** Whether the factory runtime answers. */

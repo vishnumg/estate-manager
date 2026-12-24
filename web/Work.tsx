@@ -277,6 +277,7 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
               {(delivered.length > 0 || (links.length > 0 && w.state === "done")) && (
                 <Handed work={id} done={w.state === "done"} delivered={delivered} links={w.state === "done" ? links : []} />
               )}
+              {w.queued && <p className="soft small" role="status">{capital(w.queued)}.</p>}
               {w.asks.map((a) => (a.limit ? (
                 <LimitReached key={a.id} limit={a.limit} factory={w.factory} answer={(x) => post(`asks/${a.id}`, x)} />
               ) : a.kind === "retry" ? (
@@ -325,7 +326,7 @@ const when = (iso: string) =>
   new Date(iso).toDateString() === new Date().toDateString()
     ? clock(iso)
     : new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const runSays = (r: WorkRun) => (r.reason?.startsWith("interrupted") ? "interrupted" : r.state === "done" ? money(r.spentUsd) : { working: "working", waits: "waiting", interrupted: "interrupted", failed: "failed", stopped: "stopped" }[r.state]);
+const runSays = (r: WorkRun) => (r.reason?.startsWith("interrupted") ? "interrupted" : r.state === "done" ? money(r.spentUsd) : { working: "working", queued: "waits for room", waits: "waiting", interrupted: "interrupted", failed: "failed", stopped: "stopped" }[r.state]);
 
 function Item({ item, now, base }: { item: WorkItem; now: number; base: string }) {
   if (item.kind === "me") return <div className="me">{item.text}</div>;

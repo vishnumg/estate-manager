@@ -147,3 +147,15 @@ test("what agents handed over, the newest version of each", () => {
   expect(shownAs("text/html")).toBeUndefined();
   expect(shownAs("text/markdown; charset=utf-8")?.type).toBe("text/plain; charset=utf-8");
 });
+
+test("work that waits for room says so", () => {
+  const reason = "3 runs are working, which is the most at once";
+  const [task] = upTo("answered");
+  const [foreman, ...rest] = task.runs;
+  const run = { ...foreman!, id: "next", parent: foreman!.id, worker: "builder", stage: "build", state: "QUEUED" as const };
+  delete run.finishedAt;
+  const waits = { ...task, runs: [foreman!, ...rest, { ...run, reason }] };
+  expect(toWorkstream(waits, null)).toMatchObject({ state: "working", queued: reason });
+  expect(toRuns(waits).at(-1)?.state).toBe("queued");
+  expect(toWorkstream({ ...task, runs: [foreman!, ...rest, run] }, null).queued).toBeUndefined();
+});

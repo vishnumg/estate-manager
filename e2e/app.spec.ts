@@ -326,6 +326,22 @@ test("a factory: what it does, its files, and what starts it", async ({ page, wo
   await expect(tidy).toContainText(/Every (Sunday|Monday|Tuesday), \d+:30 [AP]M. Starts with tidy/);
   await expect(tidy).toContainText("Not started yet");
   await look(page, "factory-starts");
+  await tidy.getByRole("button", { name: "Pause" }).click();
+  await expect(tidy).toContainText("Paused");
+  await expect(tidy).not.toContainText("Next:");
+  await tidy.getByRole("button", { name: "Resume" }).click();
+  await expect(tidy).toContainText("Next:");
+  await world.killOfrd();
+  world.sleepForWeeks(2);
+  await world.startOfrd();
+  const missed = page.getByRole("region", { name: "Missed: Weekly tidy-up" });
+  await expect(missed).toContainText("Weekly tidy-up did not start 2 times");
+  await look(page, "factory-missed");
+  await page.getByRole("link", { name: "Inbox 1" }).click();
+  await page.getByRole("region", { name: "Missed: Weekly tidy" }).getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByText("Nothing waits for you.")).toBeVisible();
+  await page.goBack();
+  await expect(missed).toHaveCount(0);
   await tidy.getByRole("button", { name: "Run now" }).click();
   // It starts without the check that the form makes, so it asks.
   await expect(page.getByRole("region", { name: "Interrupted" })).toContainText("MAP_TOKEN");

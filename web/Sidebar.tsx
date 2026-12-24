@@ -19,7 +19,7 @@ export const workSays = (w: Workstream) => `${w.factory}, ${workNow(w)}`;
 
 export function workNow(w: Workstream): string {
   return {
-    working: w.about || "starting",
+    working: w.queued ? "waits for room" : w.about || "starting",
     asks: w.asks.some((a) => a.kind === "limit") ? "at its limit" : w.asks.some((a) => a.kind === "gate") ? "needs approval" : "needs you",
     interrupted: "interrupted",
     done: "done",
@@ -36,6 +36,9 @@ export function needsYou(state: AppState, project?: string): (Thread | Workstrea
   ].filter((x) => !project || x.project === project);
 }
 
+/** How much the Inbox asks for. */
+export const inboxCount = (state: AppState) => needsYou(state).length + state.missed.length;
+
 /** Workstreams that ended long ago leave the sidebar. The project's page still lists them. */
 const recent = (w: Workstream) => !w.finishedAt || Date.now() - new Date(w.finishedAt).getTime() < 3 * 24 * 3600_000;
 
@@ -44,7 +47,7 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
   const here = (to: string) => (path === to || path.startsWith(`${to}/`) ? { "aria-current": "page" as const } : {});
   const threads = state.threads.filter((t) => t.project === project?.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const work = state.workstreams.filter((w) => w.project === project?.id && recent(w));
-  const waiting = needsYou(state).length;
+  const waiting = inboxCount(state);
   return (
     <nav className={`sidebar${open ? " open" : ""}`} aria-label="Main">
       <Link to={base || "/"} className="brand">
