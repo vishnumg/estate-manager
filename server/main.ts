@@ -15,7 +15,7 @@ const data = process.env.ESTATE_MANAGER_DATA ?? join(process.env.XDG_DATA_HOME ?
 const projects = process.env.ESTATE_MANAGER_PROJECTS ?? join(homedir(), "projects");
 
 const key = loadKey(data);
-const { app, begin, close } = createApp({ key, store: openStore(data), projects, drafts: join(data, "drafts") });
+const { app, begin, close } = createApp({ key, store: openStore(data), projects, drafts: join(data, "drafts"), data, port });
 
 const web = fileURLToPath(new URL("../dist", import.meta.url));
 if (!existsSync(web)) console.warn("The page is not built yet. Run pnpm build.");
@@ -23,7 +23,7 @@ app.use(
   "/assets/*",
   serveStatic({ root: web, onFound: (_, c) => c.header("cache-control", "public, max-age=31536000, immutable") }),
 );
-app.use("/*", serveStatic({ root: web }));
+app.use("/*", serveStatic({ root: web, onFound: (_, c) => c.header("cache-control", "no-cache") }));
 // Every other address is a screen of the page.
 app.get("/*", serveStatic({ root: web, path: "index.html", onFound: (_, c) => c.header("cache-control", "no-cache") }));
 

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { dollars, linkTo } from "../shared/news.ts";
 import type { AppState, Delivered, FactoryCheck, FeedItem, Project, RunDetail, SpendingLimit, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { call, useEvents, useLive, useSeen } from "./api.ts";
-import { ago, bytes, capital, clock, Composer, Dot, FeedView, Following, dollars, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
+import { ago, bytes, capital, clock, Composer, Dot, FeedView, Following, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
 import { raised } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
 import { SecretValue, tidy } from "./Secrets.tsx";
-import { answerSays, linkTo } from "./Sidebar.tsx";
+import { answerSays } from "./Sidebar.tsx";
 
 /** One key for each press of Start, so that a press whose answer got lost can be repeated. */
 function useKey(): { key: string; renew: () => void } {

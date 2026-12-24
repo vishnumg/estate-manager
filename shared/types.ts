@@ -240,9 +240,44 @@ export type AppState = {
   missed: Missed[];
   /** When the Inbox was last left (`all`), and when each thread and workstream was last looked at. */
   seen: Record<string, string>;
+  /** What is worth an alert. */
+  alerts: AlertKinds;
   /** Whether the factory runtime answers. */
   ofr: "up" | "down";
 };
+
+export type AlertKinds = {
+  asks: boolean;
+  delivered: boolean;
+  problem: boolean;
+  /** A thread that finished its turn. */
+  turn: boolean;
+};
+/** A way to open the app from elsewhere. */
+export type Way = "tailscale" | "cloudflare";
+export type Device = {
+  id: string;
+  name: string;
+  way: Way;
+  seenAt: string;
+  /** Gets alerts, also while the app is closed. */
+  alerts: boolean;
+  /** The one that asks. */
+  here: boolean;
+};
+export type RemoteView = {
+  /** Whether this page is open on the computer itself. Only there can ways and devices be added. */
+  local: boolean;
+  tailscale?: { address: string };
+  cloudflare?: { address: string; emails: string[] };
+  devices: Device[];
+  /** For the browser that wants alerts. */
+  pushKey: string;
+  /** Where the app listens on this computer, for a tunnel. */
+  listens: string;
+};
+/** Why a way could not be opened, and what to do about it. */
+export type Trouble = { error: string; command?: string; link?: string };
 
 /** A secret that a factory lacks. Any one of the names is enough. */
 export type SecretNeed = {

@@ -1,21 +1,14 @@
 import { useEffect, useState } from "react";
+import { asks, dollars, isWork, linkTo, needsYou } from "../shared/news.ts";
 import type { AppState, Missed, SpendingLimit, Thread, Workstream } from "../shared/types.ts";
 import { AlertsSwitch } from "./alerts.tsx";
 import { call } from "./api.ts";
-import { ago, dollars, Dot, Problem, Top, useAction, useNow } from "./parts.tsx";
+import { ago, Dot, Problem, Top, useAction, useNow } from "./parts.tsx";
 import { Link } from "./router.tsx";
-import { answerSays, isWork, linkTo, needsYou } from "./Sidebar.tsx";
+import { answerSays } from "./Sidebar.tsx";
 
 /** As much again as the limit was, and above what is spent already. */
 export const raised = ({ limitUsd, spentUsd }: SpendingLimit) => Math.ceil(Math.max(limitUsd * 2, spentUsd * 1.5));
-
-/** What a thing asks, as one line. */
-export function asks(item: Thread | Workstream): string {
-  if (!isWork(item)) return item.ask?.kind === "command" ? `${item.waits}?` : (item.waits ?? item.title);
-  const ask = item.asks[0];
-  if (ask?.limit) return `${ask.limit.on === "month" ? `${item.factory} has` : `${item.title} has`} reached its ${dollars(ask.limit.limitUsd)} limit${ask.limit.on === "month" ? " for this month" : ""}`;
-  return !ask || ask.kind === "retry" ? `${item.title} was interrupted` : ask.prompt;
-}
 
 /** The answer that can be given without opening it, if there is one. */
 function quick(item: Thread | Workstream): { says: string; path: string; body: unknown } | undefined {

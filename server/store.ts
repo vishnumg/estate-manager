@@ -1,18 +1,36 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Snapshot } from "./draft-files.ts";
-import type { Draft, Project, Thread } from "../shared/types.ts";
+import type { AlertKinds, Draft, Project, Thread, Way } from "../shared/types.ts";
 
 export type Saved = {
   projects: Project[];
   threads: Thread[];
   drafts: SavedDraft[];
+  remote: SavedRemote;
+  devices: SavedDevice[];
+  alerts: AlertKinds;
   /** When things were last looked at. `all` is the Inbox. */
   seen: Record<string, string>;
 };
 
 /** `before` is what was at its home when it was last the same, by path. `branch` holds its pull request. */
 export type SavedDraft = Draft & { before: Snapshot; branch?: string };
+
+/** How the app is opened from elsewhere. `target` is where Tailscale leads. */
+export type SavedRemote = {
+  tailscale?: { host: string; target: string };
+  cloudflare?: { host: string; team: string; audience: string; emails: string[] };
+};
+/** Of its sign-in only a hash is kept. */
+export type SavedDevice = {
+  id: string;
+  name: string;
+  way: Way;
+  hash: string;
+  seenAt: string;
+  push?: { endpoint: string; keys: { p256dh: string; auth: string } };
+};
 
 /** Projects and the list of threads, in one file. Conversations are Claude Code's, work is ofrd's. */
 export type Store = {
@@ -23,7 +41,7 @@ export type Store = {
 export function openStore(dir: string): Store {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "state.json");
-  const data: Saved = { projects: [], threads: [], drafts: [], seen: {} };
+  const data: Saved = { projects: [], threads: [], drafts: [], remote: {}, devices: [], alerts: { asks: true, delivered: true, problem: true, turn: false }, seen: {} };
   if (existsSync(file)) {
     try {
       Object.assign(data, JSON.parse(readFileSync(file, "utf8")));

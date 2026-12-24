@@ -5,6 +5,7 @@ import { Link } from "./router.tsx";
 const TABS = [
   ["secrets", "Secrets"],
   ["spending", "Spending"],
+  ["phone", "Phone and alerts"],
 ] as const;
 
 /** The head of every settings screen. */

@@ -1,13 +1,13 @@
 import { type ReactNode, useState } from "react";
+import { dollars, linkTo } from "../shared/news.ts";
 import { scheduleSays } from "../shared/schedule.ts";
 import type { AppState, Automation, Draft, Factory, FactoryPage, FactoryStage, Project, StartsView } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { Files } from "./Files.tsx";
-import { ago, dollars, Dot, money, Problem, Top, useAction, useNow, useRead } from "./parts.tsx";
+import { ago, Dot, money, Problem, Top, useAction, useNow, useRead } from "./parts.tsx";
 import { placeOf } from "./Factories.tsx";
 import { MissedStart } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
-import { linkTo } from "./Sidebar.tsx";
 
 const TABS = [
   ["", "Overview"],

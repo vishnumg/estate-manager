@@ -9,9 +9,11 @@ import { Drafts } from "./drafts.ts";
 import { Problem } from "./errors.ts";
 import { answerMissed, fire, listFiles, readFactory, readFile, readStarts, saveFiles, setPaused, setUpdates, update } from "./factories.ts";
 import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
-import { guard } from "./guard.ts";
+import { guard, type Guarded } from "./guard.ts";
 import { Hub } from "./hub.ts";
 import { Ofr } from "./ofr.ts";
+import { Push } from "./push.ts";
+import { Remote, WayProblem } from "./remote.ts";
 import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
 import type { Store } from "./store.ts";
@@ -25,6 +27,9 @@ export type AppOptions = {
   projects: string;
   /** Where factories are kept while they are made. */
   drafts: string;
+  /** The app's own folder, and the port it listens on. */
+  data: string;
+  port: number;
   ofr?: Ofr;
   threads?: ThreadOptions;
   work?: WorkOptions;
@@ -95,6 +100,14 @@ const bodies = {
   paused: z.object({ paused: z.boolean() }),
   missed: z.object({ action: z.enum(["run", "skip"]) }),
   updates: z.object({ on: z.boolean() }),
+  cloudflare: z.object({ address: short, emails: z.array(short).max(50) }),
+  way: z.object({ way: z.enum(["tailscale", "cloudflare"]) }),
+  alerts: z.object({ asks: z.boolean(), delivered: z.boolean(), problem: z.boolean(), turn: z.boolean() }).partial(),
+  push: z.object({
+    push: z
+      .object({ endpoint: z.url({ protocol: /^https$/ }).max(2_000), keys: z.object({ p256dh: short, auth: short }) })
+      .nullable(),
+  }),
   draft: z.object({
     name: short,
     about: words,
@@ -108,18 +121,23 @@ const bodies = {
 };
 
 /** The app's server: every route, behind the guard. */
-export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Ofr(), threads: threadOptions, work: workOptions }: AppOptions) {
+export function createApp({ key, store, projects, drafts: draftsAt, data, port, ofr = new Ofr(), threads: threadOptions, work: workOptions }: AppOptions) {
   const hub = new Hub();
   let telling: NodeJS.Timeout | undefined;
   const changed = () => {
     telling ??= setTimeout(() => {
       telling = undefined;
-      hub.send({ type: "state", state: state() });
+      const now = state();
+      hub.send({ type: "state", state: now });
+      push.look(now);
     }, 40);
   };
   const drafts = new Drafts(store, ofr, draftsAt, changed);
   const threads = new Threads(store, hub, changed, { draft: (id) => drafts.place(id), ...threadOptions });
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
+
+  const remote = new Remote(store, port, changed);
+  const push = new Push(store, data, () => state());
 
   const state = (): AppState => ({
     projects: store.data.projects.map((p) => (isFolder(p.folder) ? p : { ...p, missing: true })),
@@ -129,11 +147,12 @@ export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Of
     drafts: drafts.list,
     missed: work.missed,
     seen: store.data.seen,
+    alerts: store.data.alerts,
     ofr: work.up ? "up" : "down",
   });
 
-  const app = new Hono();
-  app.use(guard(key));
+  const app = new Hono<Guarded>();
+  app.use(guard(key, remote));
   app.use(async (c, next) => {
     await next();
     c.header("x-content-type-options", "nosniff");
@@ -141,13 +160,14 @@ export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Of
     c.header("referrer-policy", "no-referrer");
   });
   app.onError((error, c) => {
+    if (error instanceof WayProblem) return c.json(error.trouble, error.status);
     if (error instanceof Problem) return c.json({ error: error.message }, error.status);
     if (error instanceof z.ZodError) return c.json({ error: `Not understood: ${error.issues[0]?.message}` }, 400);
     console.error(error);
     return c.json({ error: "Something went wrong. The app's log says more." }, 500);
   });
 
-  const api = new Hono();
+  const api = new Hono<Guarded>();
   const read = async <T extends z.ZodType>(c: Context, shape: T): Promise<z.infer<T>> =>
     shape.parse(await c.req.json().catch(() => ({})));
 
@@ -163,7 +183,10 @@ export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Of
         stop();
         wake();
       });
+      const device = c.get("device");
       while (!stream.aborted) {
+        // Signed out meanwhile.
+        if (device !== null && !remote.isSignedIn(device)) break;
         const event = queue.shift();
         if (event) await stream.writeSSE({ data: JSON.stringify(event) });
         else {
@@ -329,6 +352,57 @@ export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Of
   });
   api.post("/drafts/:id/save", async (c) => c.json(await drafts.save(c.req.param("id"), (from) => work.addFactory(from))));
 
+  /** A device that was lost must not be able to let others in. */
+  const onlyHere = (c: Context<Guarded>) => {
+    if (c.get("device") !== null) throw new Problem("Do this on the computer itself.", 403);
+  };
+  api.get("/remote", (c) => c.json({ ...remote.view(c.get("device")), pushKey: push.key }));
+  api.post("/remote/tailscale", async (c) => {
+    onlyHere(c);
+    await remote.turnOnTailscale();
+    return c.body(null, 204);
+  });
+  api.post("/remote/cloudflare", async (c) => {
+    onlyHere(c);
+    const { address, emails } = await read(c, bodies.cloudflare);
+    await remote.turnOnCloudflare(address, emails);
+    return c.body(null, 204);
+  });
+  api.delete("/remote/:way", async (c) => {
+    onlyHere(c);
+    await remote.turnOff(bodies.way.parse(c.req.param()).way);
+    return c.body(null, 204);
+  });
+  api.post("/remote/invites", async (c) => {
+    onlyHere(c);
+    return c.json(remote.invite((await read(c, bodies.way)).way), 201);
+  });
+  api.delete("/devices/:id", (c) => {
+    const id = c.req.param("id");
+    if (c.get("device") !== id) onlyHere(c);
+    remote.signOut(id);
+    return c.body(null, 204);
+  });
+  /** The device that asks gets alerts from now on, or none any more. The first one shows that it works. */
+  api.put("/push", async (c) => {
+    const device = c.get("device");
+    if (device === null) throw new Problem("This computer shows alerts itself, while the app is open in a tab.");
+    const { push: to } = await read(c, bodies.push);
+    remote.setPush(device, to ?? undefined);
+    if (to)
+      await push.tell({ title: "Alerts are on", body: "Estate Manager tells you here what needs you.", to: "/inbox" }, "hello", device).catch(() => {
+        remote.setPush(device, undefined);
+        throw new Problem("The alert service of this browser did not take a first alert. Try again.", 502);
+      });
+    return c.body(null, 204);
+  });
+  api.put("/alerts", async (c) => {
+    const kinds = await read(c, bodies.alerts);
+    store.update((d) => void Object.assign(d.alerts, kinds));
+    changed();
+    return c.body(null, 204);
+  });
+
   api.get("/spending", async (c) => c.json(await work.spending()));
   api.put("/factories/:name/limits", async (c) => {
     await work.setLimits(c.req.param("name"), await read(c, bodies.limits));
@@ -383,9 +457,15 @@ export function createApp({ key, store, projects, drafts: draftsAt, ofr = new Of
 
   return {
     app,
-    begin: () => work.begin(),
+    begin() {
+      // After a move to another port, the address has to lead there.
+      const { tailscale } = store.data.remote;
+      if (tailscale && tailscale.target !== remote.listens) void remote.turnOnTailscale().catch((e: Error) => console.error(e.message));
+      return work.begin();
+    },
     async close() {
       clearTimeout(telling);
+      push.close();
       work.close();
       await threads.close();
     },

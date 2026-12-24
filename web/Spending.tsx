@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { dollars } from "../shared/news.ts";
 import type { AppState, FactorySpending, Limits, Workstream } from "../shared/types.ts";
 import { call } from "./api.ts";
-import { dollars, money, Problem, useAction, useNow } from "./parts.tsx";
+import { money, Problem, useAction, useNow } from "./parts.tsx";
 import { Link } from "./router.tsx";
 import { Tabs } from "./Settings.tsx";
 

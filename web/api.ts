@@ -1,6 +1,15 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { AppEvent, AppState } from "../shared/types.ts";
 
+/** The server said no. Some refusals come with a command or a page that helps. */
+export class Refused extends Error {
+  readonly trouble: { command?: string; link?: string };
+  constructor(message: string, trouble: { command?: string; link?: string } = {}) {
+    super(message);
+    this.trouble = trouble;
+  }
+}
+
 export async function call<T = void>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
   let response: Response;
   try {
@@ -14,12 +23,13 @@ export async function call<T = void>(path: string, body?: unknown, method = body
   if (!response.ok) {
     const text = await response.text();
     let message = text;
+    let trouble = {};
     try {
-      message = JSON.parse(text).error;
+      ({ error: message, ...trouble } = JSON.parse(text));
     } catch {
       // Already plain text.
     }
-    throw new Error(message);
+    throw new Refused(message, trouble);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }

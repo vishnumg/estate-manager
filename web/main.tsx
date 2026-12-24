@@ -9,6 +9,7 @@ import { Factories } from "./Factories.tsx";
 import { Home, ProjectSettings } from "./Home.tsx";
 import { useAlerts } from "./alerts.tsx";
 import { Inbox } from "./Inbox.tsx";
+import { followAlerts, Phone } from "./Phone.tsx";
 import { Secrets } from "./Secrets.tsx";
 import { Spending } from "./Spending.tsx";
 import { Runs } from "./Runs.tsx";
@@ -62,7 +63,7 @@ function App() {
       ) : first === "runs" ? (
         <Runs state={state} />
       ) : first === "settings" ? (
-        id === "spending" ? <Spending state={state} /> : <Secrets state={state} />
+        id === "spending" ? <Spending state={state} /> : id === "phone" ? <Phone state={state} /> : <Secrets state={state} />
       ) : first === "w" && id && kind === "r" ? (
         <RunScreen work={id} id={thing} key={thing} />
       ) : first === "w" && id ? (
@@ -149,4 +150,5 @@ function Frame(props: { state: AppState; project?: Project; online: boolean; pat
 }
 
 connect();
+followAlerts();
 createRoot(document.getElementById("root") as HTMLElement).render(<App />);

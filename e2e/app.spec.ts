@@ -621,3 +621,65 @@ test("a factory goes to GitHub as a pull request, and so do its changes", async 
   await expect(saved.getByRole("link", { name: "Open the pull request" })).toHaveAttribute("href", "https://github.com/ann/factories/pull/2");
   expect(world.pulls()).toContain("Change the factory maps");
 });
+
+test("the app on a phone, signed in with a code and signed out again", async ({ page, world }) => {
+  await world.installTailscale();
+  await page.reload();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Phone and alerts" }).click();
+  await expect(page.getByText("Turn on a way in first.")).toBeVisible();
+  await page.getByRole("group", { name: "Cloudflare" }).getByRole("button", { name: "Set up" }).click();
+  await look(page, "remote-cloudflare");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("group", { name: "Tailscale" }).getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByRole("group", { name: "Tailscale" })).toContainText(`https://${world.tailnet}`);
+  await page.getByRole("button", { name: "Add a device" }).click();
+  const invite = page.getByRole("region", { name: "Add a device" });
+  await expect(invite.getByRole("img", { name: "Code to scan" })).toBeVisible();
+  await look(page, "remote-code");
+  const address = (await invite.getByRole("code").textContent()) ?? "";
+
+  await world.phone(async (phone) => {
+    await phone.goto(`https://${world.tailnet}/`);
+    await expect(phone.getByRole("heading", { name: "This device is not signed in" })).toBeVisible();
+    await phone.goto(address);
+    await phone.getByRole("button", { name: "Sign in" }).click();
+    await expect(phone.getByRole("heading", { name: "star-atlas" })).toBeVisible();
+    // The code is gone from the computer's page, and the phone is there.
+    await expect(invite).toHaveCount(0);
+    const device = page.getByRole("group", { name: "Android, Chrome" });
+    await expect(device).toContainText("over Tailscale");
+    await look(page, "remote-devices");
+
+    // What happens on the computer shows on the phone, which can answer.
+    await page.goto(`${world.url}/`);
+    await page.getByRole("link", { name: "Start thread" }).click();
+    await write(page, "Message Claude Code", "run: touch made && echo made it");
+    await phone.goto(`https://${world.tailnet}/inbox`);
+    await phone.getByRole("button", { name: "Allow" }).click();
+    await expect(page.getByText("It answered: made it")).toBeVisible();
+
+    await phone.goto(`https://${world.tailnet}/settings/phone`);
+    await expect(phone.getByText("Devices are added on the computer itself.")).toBeVisible();
+    await expect(phone.getByRole("button", { name: "Turn on alerts here" })).toBeVisible();
+    await expect(phone.getByRole("group", { name: "Tailscale" }).getByRole("button")).toHaveCount(0);
+    const refused = await phone.evaluate(async () => (await fetch("/api/remote/invites", { method: "POST", headers: { "content-type": "application/json" }, body: '{"way":"tailscale"}' })).status);
+    expect(refused).toBe(403);
+    if (SHOTS) await phone.screenshot({ path: `${SHOTS}/remote-on-phone.png` });
+    expect(await phone.evaluate(async () => (await fetch("/sw.js")).status)).toBe(200);
+    await phone.getByRole("checkbox", { name: "a thread finishes its turn" }).check();
+
+    await page.goto(`${world.url}/settings/phone`);
+    await expect(page.getByRole("checkbox", { name: "a thread finishes its turn" })).toBeChecked();
+    await device.getByRole("button", { name: "Sign out" }).click();
+    await expect(device).toHaveCount(0);
+    await expect(phone.getByText("does not answer")).toBeVisible();
+    await phone.reload();
+    await expect(phone.getByRole("heading", { name: "This device is not signed in" })).toBeVisible();
+    await page.getByRole("group", { name: "Tailscale" }).getByRole("button", { name: "Turn off" }).click();
+    await expect(page.getByText("Turn on a way in first.")).toBeVisible();
+    await phone.reload();
+    await expect(phone.getByText("This address is not allowed.")).toBeVisible();
+  });
+});

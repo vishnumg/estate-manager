@@ -30,14 +30,25 @@ Run `./install.sh` again after a `git pull` to update both.
 
 Factories use Claude with a token of their own. Make one with `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN` in Settings, or when the first workstream asks for it. Do the same with `GITHUB_TOKEN` for factories that work on GitHub.
 
+## On your phone
+
+Settings, Phone and alerts, opens the app to your other devices. There are two ways, and both are off until you turn them on.
+
+- **Tailscale**: only devices in your own Tailscale network can reach the app. Install Tailscale on the computer and the phone, then press Turn on.
+- **Cloudflare**: an address of your own that works without Tailscale on the phone. You need a Cloudflare tunnel that leads the address to `http://127.0.0.1:8790`, and a Cloudflare Access application in front of it. The app refuses an address where Access does not ask who one is, and checks Access's signature and the email on every request.
+
+Either way a new device also has to be signed in: press Add a device and scan the code with its camera. A code works once, for ten minutes. Signing a device out works at once.
+
+The phone can show alerts while the app is closed. On an iPhone or iPad, add the app to the home screen first and open it from there. Alerts are encrypted for the device and travel through its maker's service.
+
 ## Where things are
 
-- `~/.local/share/estate-manager` holds the list of projects and threads, drafts of factories, and the key that signs a browser in.
+- `~/.local/share/estate-manager` holds the list of projects and threads, drafts of factories, the key that signs a browser in, and the devices that are signed in.
 - Conversations are in Claude Code's own files. Every thread can be continued there with `claude --resume`.
 - Tasks, runs and secrets belong to ofr.
 - New projects are made in `~/projects`, or in the folder that `ESTATE_MANAGER_PROJECTS` names.
 
-The app only listens on this computer and only lets in a browser that has the key, because it can run commands.
+The app only listens on this computer and only lets in a browser that has the key or a device that you signed in, because it can run commands.
 
 ## Work on it
 

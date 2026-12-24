@@ -1,12 +1,13 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { createServer as createSecureServer, type Server } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { test as base } from "@playwright/test";
+import { chromium, devices, test as base, type Page } from "@playwright/test";
 import { startModel } from "./model.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -122,6 +123,55 @@ esac
   }
   pulls = () => readFileSync(join(this.home, "pulls"), "utf8");
 
+  /** The name of this computer in the stand-in for a Tailscale network. */
+  readonly tailnet = "desk.tail1234.ts.net";
+  #gate?: Server;
+  /** Installs a stand-in for tailscale, whose address leads to the app like the real one's. */
+  async installTailscale(): Promise<void> {
+    const bin = join(this.home, "tailnet");
+    mkdirSync(bin);
+    const says = join(bin, "serving.json");
+    writeFileSync(says, "{}");
+    writeFileSync(
+      join(bin, "tailscale"),
+      `#!/bin/sh
+case "$*" in
+  version) echo 1;;
+  "status --json") echo '{"BackendState":"Running","Self":{"DNSName":"${this.tailnet}."}}';;
+  "serve status --json") cat ${says};;
+  *off) echo '{}' > ${says};;
+  *) printf '{"Web":{"${this.tailnet}:443":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$4" > ${says};;
+esac
+`,
+      { mode: 0o755 },
+    );
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${this.tailnet}`, "-keyout", join(bin, "key"), "-out", join(bin, "cert")], { stdio: "ignore" });
+    this.#gate = createSecureServer({ key: readFileSync(join(bin, "key")), cert: readFileSync(join(bin, "cert")) }, (req, res) => {
+      const on = request({ host: "127.0.0.1", port: this.port, method: req.method, path: req.url, headers: req.headers }, (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
+        answer.pipe(res);
+      });
+      on.on("error", () => res.destroy());
+      res.on("close", () => on.destroy());
+      req.pipe(on);
+    });
+    await new Promise<void>((r) => this.#gate?.listen(0, "127.0.0.1", r));
+    this.signedIn = { ...this.signedIn, PATH: `${bin}:${this.signedIn.PATH ?? process.env.PATH}` };
+    await this.stopApp();
+    await this.startApp();
+  }
+  /** A phone in that network. */
+  async phone(use: (page: Page) => Promise<void>): Promise<void> {
+    const { port } = this.#gate?.address() as { port: number };
+    const browser = await chromium.launch({ executablePath: process.env.CHROME, args: [`--host-resolver-rules=MAP ${this.tailnet} 127.0.0.1:${port}`, "--no-proxy-server"] });
+    try {
+      const { defaultBrowserType: _, ...pixel } = devices["Pixel 7"] ?? {};
+      await use(await (await browser.newContext({ ...pixel, ignoreHTTPSErrors: true })).newPage());
+    } finally {
+      await browser.close();
+    }
+  }
+
   async startOfrd(): Promise<void> {
     const socket = join(this.home, "ofrd.sock");
     const config = join(this.home, "ofrd.toml");
@@ -151,6 +201,8 @@ esac
 
   async finish(): Promise<void> {
     await Promise.all([this.stopApp(), end(this.#ofrd, "SIGTERM")]);
+    this.#gate?.close();
+    this.#gate?.closeAllConnections();
     this.model?.server.close();
     this.model?.server.closeAllConnections();
     rmSync(this.home, { recursive: true, force: true, maxRetries: 3 });

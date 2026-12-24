@@ -1,3 +1,4 @@
+import { needsYou } from "../shared/news.ts";
 import { useEffect, useRef, useState } from "react";
 import type { AppState, Project, Thread, Workstream } from "../shared/types.ts";
 import { capital, Dot } from "./parts.tsx";
@@ -5,11 +6,6 @@ import { Link } from "./router.tsx";
 
 export const threadSays = (t: Thread) =>
   ({ working: "working", asks: "needs you", done: "done", stopped: "stopped", failed: "did not finish" })[t.state];
-
-export const isWork = (x: Thread | Workstream): x is Workstream => "factory" in x;
-
-/** Work that belongs to no project has an address of its own. */
-export const linkTo = (x: Thread | Workstream) => !isWork(x) && x.draft ? `/drafts/${x.draft}` : `${x.project ? `/p/${x.project}` : ""}/${isWork(x) ? "w" : "t"}/${x.id}`;
 
 const ANSWERS: Record<string, string> = { approved: "Approve", changes: "Ask for changes", rejected: "Reject", retry: "Try again", stop: "Stop here" };
 /** What a button for this answer says. */
@@ -26,14 +22,6 @@ export function workNow(w: Workstream): string {
     failed: "failed",
     stopped: "stopped",
   }[w.state];
-}
-
-/** Everything that waits for a person. */
-export function needsYou(state: AppState, project?: string): (Thread | Workstream)[] {
-  return [
-    ...state.workstreams.filter((w) => w.state === "asks" || (w.state === "interrupted" && !w.finishedAt)),
-    ...state.threads.filter((t) => t.state === "asks"),
-  ].filter((x) => !project || x.project === project);
 }
 
 /** How much the Inbox asks for. */

@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { linkTo } from "../shared/news.ts";
 import type { AppState, Workstream, WorkState } from "../shared/types.ts";
 import { ago, Dot, money, Top, useNow } from "./parts.tsx";
 import { Link } from "./router.tsx";
-import { linkTo, workNow } from "./Sidebar.tsx";
+import { workNow } from "./Sidebar.tsx";
 
 const DAY = 24 * 3600_000;
 const PERIODS: Record<string, [string, number]> = {
