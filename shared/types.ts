@@ -434,3 +434,28 @@ export type RuntimeView = {
   defaults: RuntimeDefaults | null;
   problem?: string;
 };
+
+export type InfisicalSettings = { url: string; projectId: string; environment: string; path: string };
+export type LangfuseSettings = { url: string; projectId: string };
+export type ConnectionsView = {
+  /** False when ofrd is not a service here, so that its settings file is not known. */
+  canChange: boolean;
+  /** Who the GitHub command line tool is signed in as. */
+  github?: string;
+  /** Absent while ofrd does not answer. */
+  slack?: {
+    missing: string[];
+    checkedAt?: string;
+    eventAt?: string;
+    refused?: { at: string; reason: string };
+    listeners: { factory: string; channels: string[] }[];
+  };
+  /** Where GitHub and Slack send events. */
+  address?: string;
+  /** False until ofrd has started with it. */
+  isAddressInUse: boolean;
+  /** Where a tunnel has to bring them. */
+  listens: string;
+  infisical?: InfisicalSettings;
+  langfuse?: LangfuseSettings;
+};

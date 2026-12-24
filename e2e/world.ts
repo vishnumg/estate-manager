@@ -132,7 +132,7 @@ esac
       join(bin, "systemctl"),
       `#!/bin/sh
 case "$*" in
-  *show*) echo LoadState=loaded; echo UnitFileState=enabled; echo "ExecStart={ path=x ; argv[]=${OFR}/ofrd --config ${this.home}/ofrd.toml ; }";;
+  *show*) echo LoadState=loaded; echo UnitFileState=enabled; echo "ExecStart={ path=x ; argv[]=${OFR}/ofrd --config ${this.home}/ofrd.toml ; }"; echo "EnvironmentFiles=${this.home}/ofrd.env (ignore_errors=yes)";;
   *restart*) echo again >> ${this.home}/restarts;;
 esac
 `,

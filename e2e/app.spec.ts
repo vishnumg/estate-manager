@@ -723,3 +723,51 @@ test("the runtime: its log, its containers and its defaults", async ({ page, wor
   await expect(page.getByText("Not running")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
 });
+
+test("connections: a public address, Slack, Infisical and Langfuse", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  await world.installService();
+  await world.startOfrd();
+  await page.goto(`${world.url}/settings/connections`);
+  const service = (name: string) => page.getByRole("region", { name });
+  await expect(service("GitHub")).toContainText("Not signed in");
+  await service("Slack").getByRole("button", { name: "Set up" }).click();
+  await expect(service("Slack")).toContainText("Slack needs the public address first.");
+  await service("Slack").getByRole("button", { name: "Close" }).click();
+
+  await service("Public address").getByRole("button", { name: "Set up" }).click();
+  await service("Public address").getByLabel("Address").fill("hooks.example.com");
+  await service("Public address").getByRole("button", { name: "Save" }).click();
+  await expect(service("Public address").getByRole("alert")).toContainText("Give the address alone");
+  await service("Public address").getByLabel("Address").fill("https://hooks.example.com");
+  await service("Public address").getByRole("button", { name: "Save" }).click();
+  await expect(service("Public address")).toContainText("once the runtime has started again");
+
+  await service("Slack").getByRole("button", { name: "Set up" }).click();
+  await expect(service("Slack")).toContainText("request_url: https://hooks.example.com/hooks/slack");
+  await look(page, "connections-slack");
+  await service("Slack").getByLabel("Signing secret").fill("signing-1");
+  await service("Slack").getByLabel("Bot token").fill("xoxb-1");
+  await service("Slack").getByRole("button", { name: "Save" }).click();
+  await expect(service("Slack")).toContainText("Set up. No factory listens yet.");
+
+  await service("Infisical").getByRole("button", { name: "Set up" }).click();
+  await service("Infisical").getByLabel("Project ID").fill("p1");
+  await service("Infisical").getByLabel("Client ID").fill("id-1");
+  await service("Infisical").getByLabel("Client secret").fill("secret-1");
+  await look(page, "connections-infisical");
+  await service("Infisical").getByRole("button", { name: "Save" }).click();
+  await expect(service("Infisical")).toContainText("On, prod of project p1");
+  await service("Langfuse").getByRole("button", { name: "Set up" }).click();
+  await service("Langfuse").getByLabel("Project ID").fill("p2");
+  await service("Langfuse").getByLabel("Secret key").fill("sk-lf-1");
+  await service("Langfuse").getByRole("button", { name: "Save" }).click();
+  await expect(service("Langfuse")).toContainText("On, https://cloud.langfuse.com");
+  await look(page, "connections");
+  expect(readFileSync(`${world.home}/ofrd.env`, "utf8")).toContain("LANGFUSE_SECRET_KEY='sk-lf-1'");
+
+  await service("Langfuse").getByRole("button", { name: "Manage" }).click();
+  await service("Langfuse").getByRole("button", { name: "Turn off" }).click();
+  await expect(service("Langfuse")).toContainText("Off");
+  expect(readFileSync(`${world.home}/ofrd.toml`, "utf8")).not.toContain("langfuse");
+});

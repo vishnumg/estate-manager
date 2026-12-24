@@ -5,6 +5,7 @@ import { parse } from "smol-toml";
 import type { Container, RuntimeDefaults, RuntimeView } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Ofr } from "./ofr.ts";
+import { changeEnv, namesIn, set, split, type Toml } from "./ofrd-files.ts";
 import { run as runProgram } from "./run.ts";
 
 /** What ofrd does when its settings file says nothing. */
@@ -16,8 +17,6 @@ const PLAIN = {
   runsAtOnce: "runs_at_once",
   silenceHours: "turn_silence_hours",
 } as const;
-
-type Toml = Record<string, unknown>;
 
 export function readDefaults(text: string): RuntimeDefaults {
   const file = parse(text) as Toml;
@@ -35,16 +34,8 @@ export function readDefaults(text: string): RuntimeDefaults {
 /** Changes only what differs and leaves the rest of the file, comments included, as a person wrote it. */
 export function writeDefaults(text: string, wanted: RuntimeDefaults): string {
   const now = readDefaults(text);
-  const lines = text ? text.replace(/\n$/, "").split("\n") : [];
-  const tables = lines.findIndex((l) => /^\s*\[/.test(l));
-  const head = tables < 0 ? lines : lines.slice(0, tables);
-  const rest = tables < 0 ? [] : lines.slice(tables);
-  const set = (part: string[], name: string, value: string) => {
-    const at = part.findIndex((l) => new RegExp(`^\\s*${name}\\s*=`).test(l));
-    const comment = at < 0 ? "" : (/\s+#.*$/.exec(part[at] ?? "")?.[0] ?? "");
-    if (at >= 0) part[at] = `${name} = ${value}${comment}`;
-    else part.splice(part.findLastIndex((l) => l.trim()) + 1, 0, `${name} = ${value}`);
-  };
+  if (JSON.stringify(now) === JSON.stringify(wanted)) return text;
+  const { head, rest } = split(text);
   for (const [from, name] of Object.entries(PLAIN)) {
     const key = from as keyof typeof PLAIN;
     if (wanted[key] !== now[key]) set(head, name, String(wanted[key]));
@@ -63,7 +54,7 @@ export function writeDefaults(text: string, wanted: RuntimeDefaults): string {
   return `${[...head, ...rest].join("\n")}\n`;
 }
 
-type Service = { ofrd: string; config: string; startsItself: boolean };
+type Service = { ofrd: string; config: string; env: string | null; startsItself: boolean };
 
 /** ofrd as a program on this computer: its service, its log and its settings file. */
 export class Runtime {
@@ -78,13 +69,14 @@ export class Runtime {
 
   /** The service that `ofrd-service install` made, or null when ofrd is started in another way. */
   async #service(): Promise<Service | null> {
-    const { code, out } = await this.#run("systemctl", ["--user", "show", "ofrd.service", "-p", "LoadState,UnitFileState,ExecStart"]);
+    const { code, out } = await this.#run("systemctl", ["--user", "show", "ofrd.service", "-p", "LoadState,UnitFileState,ExecStart,EnvironmentFiles"]);
     if (code !== 0 || !/^LoadState=loaded$/m.test(out)) return null;
     const [, line] = /argv\[\]=(.*?) ;/.exec(out) ?? [];
     if (!line) return null;
     const [ofrd = "", config] = line.split(" --config ");
     const home = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-    return { ofrd, config: config ?? join(home, "ofr", "ofrd.toml"), startsItself: /^UnitFileState=enabled$/m.test(out) };
+    const [, env = null] = /^EnvironmentFiles=(.+?) \(ignore_errors=\w+\)$/m.exec(out) ?? [];
+    return { ofrd, env, config: config ?? join(home, "ofr", "ofrd.toml"), startsItself: /^UnitFileState=enabled$/m.test(out) };
   }
 
   async view(): Promise<RuntimeView> {
@@ -121,16 +113,38 @@ export class Runtime {
 
   /** Takes effect when ofrd starts again. ofrd looks at the file first, because it does not start with one it does not understand. */
   async setDefaults(wanted: RuntimeDefaults): Promise<void> {
+    await this.change((text) => {
+      const after = writeDefaults(text, wanted);
+      return { after, fits: JSON.stringify(readDefaults(after)) === JSON.stringify(wanted) };
+    });
+  }
+
+  /** ofrd's settings file and the names in its environment file, or null when it is not a service. */
+  async files(): Promise<{ settings: Toml; names: string[] } | null> {
+    const service = await this.#service();
+    return service && { settings: parse(read(service.config)) as Toml, names: service.env ? namesIn(read(service.env)) : [] };
+  }
+
+  /** Changes the settings file, and puts secrets that ofrd itself reads into its environment file. */
+  async change(edit: (text: string) => { after: string; fits: boolean }, secrets: Record<string, string> = {}): Promise<void> {
     const service = await this.#service();
     if (!service) throw new Problem("The runtime is not a service here, so the app does not know its settings file.", 409);
     const before = read(service.config);
-    const after = writeDefaults(before, wanted);
-    if (JSON.stringify(readDefaults(after)) !== JSON.stringify(wanted)) throw new Problem(`These settings could not be changed safely. Change them by hand in ${service.config}.`, 409);
-    if (after === before || (!before && after === "\n")) return;
+    const { after, fits } = edit(before);
+    if (!fits) throw new Problem(`These settings could not be changed safely. Change them by hand in ${service.config}.`, 409);
+    if (after !== before) await this.#check(service, after);
+    if (Object.keys(secrets).length) {
+      if (!service.env) throw new Problem("The runtime's service has no file for its secrets. Install it again with ./install.sh.", 409);
+      replace(service.env, changeEnv(read(service.env), secrets));
+    }
+    if (after !== before) replace(service.config, after);
+  }
+
+  async #check(service: Service, text: string): Promise<void> {
     const dir = mkdtempSync(join(tmpdir(), "ofrd-check-"));
     try {
       const file = join(dir, "ofrd.toml");
-      writeFileSync(file, after, { mode: 0o600 });
+      writeFileSync(file, text, { mode: 0o600 });
       const { code, err } = await this.#run(service.ofrd, ["check-config", "--config", file]);
       const [, unknown] = /unknown field `(\w+)`/.exec(err) ?? [];
       if (unknown) throw new Problem(`This version of the runtime does not know ${unknown} yet. Update it with ./install.sh, then try again.`, 409);
@@ -138,9 +152,6 @@ export class Runtime {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    mkdirSync(dirname(service.config), { recursive: true });
-    writeFileSync(`${service.config}.new`, after, { mode: 0o600 });
-    renameSync(`${service.config}.new`, service.config);
   }
 
   async restart(): Promise<void> {
@@ -157,6 +168,11 @@ export class Runtime {
   }
 }
 
+function replace(file: string, text: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.new`, text, { mode: 0o600 });
+  renameSync(`${file}.new`, file);
+}
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
 type Sandbox = { id: string; task: string; run: string; running: boolean; sizeBytes?: number };

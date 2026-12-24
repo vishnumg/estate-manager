@@ -14,6 +14,7 @@ import { Hub } from "./hub.ts";
 import { Ofr } from "./ofr.ts";
 import { Push } from "./push.ts";
 import { Remote, WayProblem } from "./remote.ts";
+import { Connections } from "./connections.ts";
 import { Runtime } from "./runtime.ts";
 import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
@@ -75,6 +76,7 @@ const change = z.discriminatedUnion("kind", [
 ]) satisfies z.ZodType<DraftChange>;
 const usd = z.number().positive("a limit is more than $0").max(1e6).nullable();
 const many = z.int().min(0).max(99_999);
+const web = z.url({ protocol: /^https?$/, error: "an address starts with https:// or http://" }).max(2_000);
 const bodies = {
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
   noSecret: z.object({ for: secretFor }),
@@ -120,6 +122,9 @@ const bodies = {
     ]),
   }),
   draftChange: change,
+  address: z.object({ address: short }),
+  infisical: z.object({ url: web.or(z.literal("")), projectId: short, environment: short, path: z.string().max(400), clientId: z.string().max(4096).optional(), clientSecret: z.string().max(4096).optional() }),
+  langfuse: z.object({ url: web, projectId: short, secretKey: z.string().max(4096).optional() }),
   defaults: z.object({ sleepMinutes: many.min(1), endDays: many.min(1), vcpus: many.min(1), memoryGb: many.min(1), freeDiskGb: many, runsAtOnce: many, silenceHours: many }),
 };
 
@@ -140,6 +145,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
 
   const runtime = new Runtime(ofr);
+  const connections = new Connections(ofr, runtime);
   const remote = new Remote(store, port, changed);
   const push = new Push(store, data, () => state());
 
@@ -415,6 +421,30 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   });
   api.put("/runtime/defaults", async (c) => {
     await runtime.setDefaults(await read(c, bodies.defaults));
+    return c.body(null, 204);
+  });
+
+  api.get("/connections", async (c) => c.json(await connections.view()));
+  api.put("/connections/address", async (c) => {
+    const { tailscale, cloudflare } = remote.view(null);
+    const own = [tailscale, cloudflare].flatMap((w) => (w ? [new URL(w.address).host] : []));
+    await connections.setAddress((await read(c, bodies.address)).address, own);
+    return c.body(null, 204);
+  });
+  api.put("/connections/infisical", async (c) => {
+    await connections.setInfisical(await read(c, bodies.infisical));
+    return c.body(null, 204);
+  });
+  api.put("/connections/langfuse", async (c) => {
+    await connections.setLangfuse(await read(c, bodies.langfuse));
+    return c.body(null, 204);
+  });
+  api.delete("/connections/:name", async (c) => {
+    const name = c.req.param("name");
+    if (name === "address") await connections.setAddress(null, []);
+    else if (name === "infisical") await connections.setInfisical(null);
+    else if (name === "langfuse") await connections.setLangfuse(null);
+    else return c.json({ error: "There is no such connection." }, 404);
     return c.body(null, 204);
   });
 

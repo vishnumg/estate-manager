@@ -5,6 +5,7 @@ import { Link } from "./router.tsx";
 const TABS = [
   ["secrets", "Secrets"],
   ["spending", "Spending"],
+  ["connections", "Connections"],
   ["phone", "Phone and alerts"],
   ["runtime", "Runtime"],
 ] as const;

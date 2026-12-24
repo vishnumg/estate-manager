@@ -277,3 +277,4 @@ legend { padding: 0; margin-bottom: 10px; }
 @media (max-width: 760px) { .way { flex-wrap: wrap; } .way input { flex-basis: 100%; order: 1; } }
 .amount { width: 84px; min-height: 40px; padding: 0 12px; text-align: right; background: var(--bg); color: var(--text); border: 1px solid var(--edge); border-radius: 9px; font: inherit; }
 .log { max-height: 340px; overflow: auto; margin: 0; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.command code { white-space: pre; max-height: 200px; overflow: auto; }

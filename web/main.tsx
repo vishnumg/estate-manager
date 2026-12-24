@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppState, Project } from "../shared/types.ts";
 import { connect, useLive } from "./api.ts";
+import { Connections } from "./Connections.tsx";
 import { DraftScreen } from "./Draft.tsx";
 import { NewFactory } from "./NewFactory.tsx";
 import { FactoryScreen } from "./Factory.tsx";
@@ -64,7 +65,7 @@ function App() {
       ) : first === "runs" ? (
         <Runs state={state} />
       ) : first === "settings" ? (
-        id === "spending" ? <Spending state={state} /> : id === "phone" ? <Phone state={state} /> : id === "runtime" ? <RuntimePage state={state} /> : <Secrets state={state} />
+        id === "spending" ? <Spending state={state} /> : id === "phone" ? <Phone state={state} /> : id === "connections" ? <Connections state={state} /> : id === "runtime" ? <RuntimePage state={state} /> : <Secrets state={state} />
       ) : first === "w" && id && kind === "r" ? (
         <RunScreen work={id} id={thing} key={thing} />
       ) : first === "w" && id ? (
