@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { Activity, Config, Task } from "./ofr.ts";
-import { pullRequests, quoted, stageOrder, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
+import { pullRequests, quoted, shownAs, stageOrder, toDelivered, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
 
 // Recorded from a real ofrd.
 const read = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -123,4 +123,27 @@ test("without a blueprint, each worker gets a card", () => {
 test("finds pull requests once each", () => {
   const url = "https://github.com/a/b/pull/7";
   expect(pullRequests([{ id: "1", kind: "foreman", text: `See ${url}. (${url})` }])).toEqual([url]);
+});
+
+test("what agents handed over, the newest version of each", () => {
+  const file = (name: string, mediaType: string) => ({ file: { name, mediaType, sizeBytes: 5 } });
+  const at = { run: "r", deliveredAt: "2026-01-01T00:00:00Z" };
+  expect(
+    toDelivered({
+      ...done,
+      deliverables: [
+        { id: "1", title: "Book", ...file("a.pdf", "application/pdf"), ...at },
+        { id: "2", title: "Site", url: "https://example.com", ...at },
+        { id: "3", title: "Book", ...file("b.pdf", "application/pdf"), ...at },
+        { id: "4", title: "Bad", url: "javascript:alert(1)", ...at },
+      ],
+    }),
+  ).toEqual([
+    { id: "3", title: "Book", versions: 2, file: { name: "b.pdf", size: 5, shows: "document" } },
+    { id: "2", title: "Site", versions: 1, url: "https://example.com" },
+    { id: "4", title: "Bad", versions: 1 },
+  ]);
+  expect(toDelivered(done)).toEqual([]);
+  expect(shownAs("text/html")).toBeUndefined();
+  expect(shownAs("text/markdown; charset=utf-8")?.type).toBe("text/plain; charset=utf-8");
 });

@@ -36,6 +36,8 @@ export function describeTool(tool: string, input: Input, root: string): { name: 
       return { name: "Agent", target: str(input.description) };
     case "Skill":
       return { name: "Skill", target: str(input.skill ?? input.command) };
+    case "mcp__ofr__deliver":
+      return { name: "Deliver", target: str(input.title) };
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
   if (mcp) return { name: words(mcp[2] ?? ""), target: words(mcp[1] ?? "") };

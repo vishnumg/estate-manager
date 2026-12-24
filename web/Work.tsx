@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { AppState, FactoryCheck, FeedItem, Project, RunDetail, SpendingLimit, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
+import type { AppState, Delivered, FactoryCheck, FeedItem, Project, RunDetail, SpendingLimit, WorkAnswer, WorkAsk, WorkItem, WorkRun, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { call, useEvents, useLive, useSeen } from "./api.ts";
-import { ago, capital, clock, Composer, Dot, FeedView, Following, dollars, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
+import { ago, bytes, capital, clock, Composer, Dot, FeedView, Following, dollars, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
 import { raised } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
 import { SecretValue, tidy } from "./Secrets.tsx";
@@ -206,7 +206,7 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
         </div>
       </>
     );
-  const { workstream: w, stages, items, runs, links } = found;
+  const { workstream: w, stages, items, runs, delivered, links } = found;
   const over = w.finishedAt !== undefined;
   const base = `${project ? `/p/${project.id}` : ""}/w/${id}`;
   const post = (path: string, body: unknown = {}) => call(`/workstreams/${id}/${path}`, body);
@@ -274,17 +274,8 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
               {items.map((i) => (
                 <Item key={i.id} item={i} now={now} base={base} />
               ))}
-              {links.length > 0 && w.state === "done" && (
-                <section className="card good" aria-label="Delivered">
-                  <h2>Delivered</h2>
-                  <div className="row wrap">
-                    {links.map((l) => (
-                      <a key={l} className="button" href={l} target="_blank" rel="noreferrer">
-                        Pull request {l.split("/").at(-1)}
-                      </a>
-                    ))}
-                  </div>
-                </section>
+              {(delivered.length > 0 || (links.length > 0 && w.state === "done")) && (
+                <Handed work={id} done={w.state === "done"} delivered={delivered} links={w.state === "done" ? links : []} />
               )}
               {w.asks.map((a) => (a.limit ? (
                 <LimitReached key={a.id} limit={a.limit} factory={w.factory} answer={(x) => post(`asks/${a.id}`, x)} />
@@ -385,6 +376,53 @@ const Latest = ({ items }: { items: FeedItem[] }) => (
     )}
   </div>
 );
+
+/** The files and links that agents handed over, and pull requests that they only named. */
+function Handed({ work, done, delivered, links }: { work: string; done: boolean; delivered: Delivered[]; links: string[] }) {
+  const file = (d: Delivered) => `/api/workstreams/${work}/files/${d.id}`;
+  return (
+    <section className={`card ${done ? "good" : ""}`} aria-label="Delivered">
+      <h2>{done ? "Delivered" : "Delivered so far"}</h2>
+      {delivered.map((d) => (
+        <div key={d.id} className="handed" role="group" aria-label={d.title}>
+          {d.file?.shows === "picture" && (
+            <a href={`${file(d)}?show`} target="_blank" rel="noreferrer" className="picture">
+              <img src={`${file(d)}?show`} alt={d.title} loading="lazy" />
+            </a>
+          )}
+          <div className="row wrap">
+            <div className="grow">
+              <strong>{d.title}</strong>
+              <div className="soft small">
+                {d.file ? `${d.file.name}, ${bytes(d.file.size)}` : d.url && new URL(d.url).host}
+                {d.versions > 1 && `, version ${d.versions}`}
+              </div>
+            </div>
+            {(d.url || d.file?.shows) && (
+              <a className="button" href={d.url ?? `${file(d)}?show`} target="_blank" rel="noreferrer">
+                Open
+              </a>
+            )}
+            {d.file && (
+              <a className="button" href={file(d)} download={d.file.name}>
+                Download
+              </a>
+            )}
+          </div>
+        </div>
+      ))}
+      {links.length > 0 && (
+        <div className="row wrap">
+          {links.map((l) => (
+            <a key={l} className="button" href={l} target="_blank" rel="noreferrer">
+              Pull request {l.split("/").at(-1)}
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** What a stage handed over: the start of it, and the whole on request. */
 function Outputs({ text }: { text: string }) {

@@ -290,4 +290,6 @@ export function lasted(from: string, to: number | string): string {
 export const money = (usd: number) => `$${usd.toFixed(2)}`;
 /** A limit, without cents that are not there. */
 export const dollars = (usd: number) => `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
+export const bytes = (n: number) =>
+  n < 1_000 ? `${n} bytes` : n < 999_500 ? `${Math.round(n / 1_000)} KB` : `${(n / 1_000_000).toFixed(1)} MB`;
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { Readable } from "node:stream";
 import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
@@ -233,6 +234,19 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
   });
   api.get("/workstreams/:id", async (c) => c.json(await work.detail(c.req.param("id"))));
   api.get("/workstreams/:id/runs/:run", async (c) => c.json(await work.run(c.req.param("id"), c.req.param("run"))));
+  /** A delivered file to save, or with `?show` to look at. An agent wrote it, so nothing in it may run here. */
+  api.get("/workstreams/:id/files/:file", async (c) => {
+    const { name, size, type, body } = await work.file(c.req.param("id"), c.req.param("file"), c.req.raw.signal);
+    const shown = c.req.query("show") !== undefined ? type : undefined;
+    const quoted = encodeURIComponent(name).replace(/['()*]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`);
+    return c.body(Readable.toWeb(body) as ReadableStream, 200, {
+      "content-type": shown ?? "application/octet-stream",
+      "content-length": String(size),
+      "content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${quoted}`,
+      // A browser's PDF viewer does not start in a sandbox. It keeps the file away from the page by itself.
+      ...(shown !== "application/pdf" && { "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" }),
+    });
+  });
   api.post("/workstreams/:id/messages", async (c) => {
     await work.say(c.req.param("id"), (await read(c, bodies.message)).text);
     return c.body(null, 204);

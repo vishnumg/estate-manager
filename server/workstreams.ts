@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import { userInfo } from "node:os";
 import type { Factory, FactoryCheck, FactorySpending, Limits, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
@@ -6,7 +7,7 @@ import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
 import { tooOld } from "./ofr.ts";
 import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
-import { pullRequests, runFeed, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
+import { pullRequests, runFeed, shownAs, toDelivered, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
 
 /** Says which project started a task, also when the project has no repository. */
 const LABEL = "estate-manager-project";
@@ -63,13 +64,25 @@ export class Workstreams {
     const [task, activity] = await Promise.all([this.#ofr.get<Task>(`/tasks/${encodeURIComponent(id)}`), this.#activity(id)]);
     const config = await this.#config(task.factory);
     const items = toItems(task, activity, config);
+    const delivered = toDelivered(task);
     return {
       workstream: toWorkstream(task, this.#projectOf(task)),
       stages: toStages(task, activity, config),
       items,
       runs: toRuns(task),
-      links: pullRequests(items),
+      delivered,
+      links: pullRequests(items).filter((l) => !delivered.some((d) => d.url === l)),
     };
+  }
+
+  /** A delivered file. `type` is there when a browser may show it. */
+  async file(id: string, deliverable: string, signal: AbortSignal): Promise<{ name: string; size: number; type?: string; body: IncomingMessage }> {
+    const path = `/tasks/${encodeURIComponent(id)}`;
+    const file = (await this.#ofr.get<Task>(path)).deliverables?.find((d) => d.id === deliverable)?.file;
+    if (!file) throw new Problem("This file does not exist.", 404);
+    const body = await this.#ofr.bytes(`${path}/deliverables/${encodeURIComponent(deliverable)}`, signal);
+    const type = shownAs(file.mediaType)?.type;
+    return { name: file.name, size: file.sizeBytes, ...(type && { type }), body };
   }
 
   async run(id: string, run: string): Promise<RunDetail> {

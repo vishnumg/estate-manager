@@ -25,7 +25,16 @@ blueprint:
     build:
       worker: builder
       outputs: What was done
-      prompt: "say: Making the page.\nsleep: 3\nsay: The page is made.;finish: reply | | Say so\n"
+      prompt: |
+        shell: echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120"><script>document.title="ran"</script><path d="M100 10l14 34 36 3-28 23 9 36-31-19-31 19 9-36-28-23 36-3z" fill="none" stroke="#111" stroke-width="3"/></svg>' > star.svg
+        deliver: star.svg | The star
+        shell: printf '\377\000\001star' > 'star maps.bin'
+        deliver: star maps.bin | All maps
+        deliver: star maps.bin | All maps
+        deliver: https://example.com/stars | The page online
+        say: Making the page.
+        sleep: 3
+        say: The page is made.;finish: reply | | Say so
       to: reply
     reply:
       worker: foreman

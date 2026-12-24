@@ -142,8 +142,20 @@ export type WorkstreamDetail = {
   stages: { name: string; state: StageState }[];
   items: WorkItem[];
   runs: WorkRun[];
-  /** Pull requests named in what it delivered. */
+  /** What agents handed over, the newest version of each. */
+  delivered: Delivered[];
+  /** Other pull requests, named in what the agents say. */
   links: string[];
+};
+
+/** A file or a link that an agent handed over. */
+export type Delivered = {
+  id: string;
+  title: string;
+  /** How many times it was delivered. */
+  versions: number;
+  file?: { name: string; size: number; /** How a browser may show it. Others can only be downloaded. */ shows?: "picture" | "document" };
+  url?: string;
 };
 
 export type RunDetail = { workstream: Workstream; run: WorkRun; model?: string; feed: FeedItem[] };

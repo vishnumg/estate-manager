@@ -125,6 +125,9 @@ a.item:hover { background: #151517; color: var(--text); }
 .card.asks { border-color: var(--orange); }
 .card.cut { border-color: var(--red); }
 .card.good { border-color: var(--green); }
+.handed { display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.handed + .handed { border-top: 1px solid var(--line); padding-top: 12px; }
+.handed img { display: block; max-width: 100%; max-height: 300px; object-fit: contain; border-radius: 8px; background: #fff; }
 .pick { text-align: left; border: 1px solid var(--edge); border-radius: 12px; padding: 14px 18px; background: var(--card); display: flex; flex-direction: column; gap: 4px; justify-content: flex-start; }
 .pick strong { font-weight: 600; }
 .line { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); color: var(--text); }

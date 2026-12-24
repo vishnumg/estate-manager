@@ -1,5 +1,5 @@
 /** Turns what ofrd says about a task into a workstream of the app. No calls, so it is easy to test. */
-import type { FeedItem, StageState, WorkAsk, WorkItem, WorkRun, Workstream, WorkState } from "../shared/types.ts";
+import type { Delivered, FeedItem, StageState, WorkAsk, WorkItem, WorkRun, Workstream, WorkState } from "../shared/types.ts";
 import { Feed } from "./feed.ts";
 import type { Activity, Config, Question, Run, Stage, Task } from "./ofr.ts";
 
@@ -277,6 +277,31 @@ export function toStages(task: Task, activity: Activity[], config?: Config): { n
     if (s === "now" && task.finishedAt) s = "cut";
     return { name: words(config?.manifest.blueprint?.stages?.[name]?.displayName ?? name), state: s };
   });
+}
+
+/** What a browser may show, and as what type. Agents write these files, so web pages are not among them. */
+export function shownAs(mediaType: string): { shows: "picture" | "document"; type: string } | undefined {
+  const type = mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (/^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/.test(type)) return { shows: "picture", type };
+  if (type === "application/pdf") return { shows: "document", type };
+  if (["text/plain", "text/markdown", "text/csv", "application/json"].includes(type)) return { shows: "document", type: "text/plain; charset=utf-8" };
+  return undefined;
+}
+
+/** The newest version of each thing that was handed over, in the order of their first. */
+export function toDelivered(task: Task): Delivered[] {
+  const found = new Map<string, Delivered>();
+  for (const d of task.deliverables ?? []) {
+    const shown = d.file && shownAs(d.file.mediaType);
+    found.set(d.title, {
+      id: d.id,
+      title: d.title,
+      versions: (found.get(d.title)?.versions ?? 0) + 1,
+      ...(d.file && { file: { name: d.file.name, size: d.file.sizeBytes, ...(shown && { shows: shown.shows }) } }),
+      ...(d.url && /^https?:\/\//.test(d.url) && { url: d.url }),
+    });
+  }
+  return [...found.values()];
 }
 
 /** Pull requests that the foreman or a stage names. */

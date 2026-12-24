@@ -4,6 +4,7 @@ import { describeTool, editLines, Feed } from "./feed.ts";
 test("names tools in plain words, with paths inside the project", () => {
   expect(describeTool("Read", { file_path: "/p/src/a.ts" }, "/p")).toEqual({ name: "Read", target: "src/a.ts" });
   expect(describeTool("Read", { file_path: "/pa/b" }, "/p").target).toBe("/pa/b");
+  expect(describeTool("mcp__ofr__deliver", { title: "The star", path: "star.svg" }, "/p")).toEqual({ name: "Deliver", target: "The star" });
   expect(describeTool("mcp__my_notes__find_page", {}, "/p")).toEqual({ name: "Find page", target: "My notes" });
   expect(describeTool("CronCreate", {}, "/p").name).toBe("Cron create");
 });

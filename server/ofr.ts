@@ -49,6 +49,15 @@ export type Task = {
   repos?: { owner: string; name: string }[];
   costUsd?: number;
   limitUsd?: number;
+  deliverables?: Deliverable[];
+};
+export type Deliverable = {
+  id: string;
+  run: string;
+  title: string;
+  file?: { name: string; mediaType: string; sizeBytes: number };
+  url?: string;
+  deliveredAt: string;
 };
 export type FactoryView = { name: string; path: string; description?: string; workers: string[] };
 export type Stage = {
@@ -93,10 +102,18 @@ export class Ofr {
     return this.#call("DELETE", path);
   }
 
+  /** A file's bytes. Ends early when `signal` says so. */
+  async bytes(path: string, signal: AbortSignal): Promise<IncomingMessage> {
+    const response = await this.#open("GET", path, undefined, {}, signal);
+    if (response.statusCode !== 200) throw await problem(response);
+    return response;
+  }
+
   /** A task's activity from its start, and then as it happens. Ends when ofrd goes away. */
   async *activity(task: string, signal: AbortSignal): AsyncGenerator<Activity> {
     const response = await this.#open("GET", `/activity?task=${encodeURIComponent(task)}`, undefined, {}, signal);
     if (response.statusCode !== 200) throw await problem(response);
+    response.setEncoding("utf8");
     let rest = "";
     for await (const chunk of response) {
       const lines = (rest + chunk).split("\n");
@@ -122,10 +139,7 @@ export class Ofr {
           signal,
           headers: { host: "ofr", ...(body !== undefined && { "content-type": "application/json" }), ...headers },
         },
-        (response) => {
-          response.setEncoding("utf8");
-          resolve(response);
-        },
+        resolve,
       );
       req.on("error", (e: NodeJS.ErrnoException) =>
         reject(
@@ -147,6 +161,7 @@ export function tooOld(error: unknown): never {
 }
 
 async function textOf(response: IncomingMessage): Promise<string> {
+  response.setEncoding("utf8");
   let text = "";
   for await (const chunk of response) text += chunk;
   return text;

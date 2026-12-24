@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, OFR, test, type World } from "./world.ts";
 
@@ -144,6 +144,18 @@ test("a workstream: approval, delivery, and work that was cut off", async ({ pag
   await look(page, "workstream-running");
   await expect(page.getByText("The new page is ready.")).toBeVisible();
   await expect(page.getByText("✓ build")).toBeVisible();
+  const delivered = page.getByRole("region", { name: "Delivered" });
+  const star = delivered.getByRole("img", { name: "The star" });
+  await expect.poll(() => star.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  await expect(delivered.getByRole("group", { name: "All maps" })).toContainText("star maps.bin, 7 bytes, version 2");
+  await expect(delivered.getByRole("group", { name: "The page online" }).getByRole("link", { name: "Open" })).toHaveAttribute("href", "https://example.com/stars");
+  const [save] = await Promise.all([page.waitForEvent("download"), delivered.getByRole("group", { name: "All maps" }).getByRole("link", { name: "Download" }).click()]);
+  expect(save.suggestedFilename()).toBe("star maps.bin");
+  expect(readFileSync(await save.path())).toEqual(Buffer.from("\xff\x00\x01star", "latin1"));
+  const [shown] = await Promise.all([page.waitForEvent("popup"), delivered.getByRole("group", { name: "The star" }).getByRole("link", { name: "Open" }).click()]);
+  await expect(shown.locator("path")).toBeVisible();
+  expect(await shown.title()).not.toBe("ran");
+  await shown.close();
   await look(page, "workstream-done");
   await page.getByRole("region", { name: "build" }).getByRole("link", { name: "Open the full run" }).click();
   await expect(page.getByText("Container ready: ubuntu:24.04")).toBeVisible();
