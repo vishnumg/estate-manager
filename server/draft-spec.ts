@@ -47,7 +47,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const edges = (to: StageSpec["to"]): Edge[] => (!to ? [] : Array.isArray(to) ? to : [typeof to === "string" ? { stage: to } : to]).filter((e) => typeof e?.stage === "string");
 
 /** The parts of a draft that its forms show. Its files may be wrong, so nothing here is taken for granted. */
-export function readDraft(folder: string): Omit<DraftPage, "faults" | "unsaved"> {
+export function readDraft(folder: string): Omit<DraftPage, "faults" | "unsaved" | "keys"> {
   const files = listAll(folder);
   let unread: string | undefined;
   const attempt = <T>(read: () => T): T | undefined => {

@@ -6,7 +6,7 @@ Projects, Claude Code threads and factory workstreams in one web app, on your ow
 - A **thread** is one normal Claude Code session in that folder, with your own sign-in, settings and skills.
 - A **workstream** is one run of a factory for the project. [Open Factory Runtime](https://github.com/vishnumg/open-factory-runtime) (ofr) does the work in containers, and the app shows its stages, questions and results.
 - The **Inbox** collects every question from every project, and **Runs** lists all factory work.
-- A **factory** is a folder with [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) files. Say what a new one should do and Claude drafts it. You change the draft in words, in forms or in its files, ofr checks it, and saving puts it in a folder or opens a pull request.
+- A **factory** is a folder with [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) files. Say what a new one should do and Claude drafts it. You change the draft in words, in forms or in its files, ofr checks it, and saving puts it in a folder or opens a pull request. Before that, Try it does one task with the draft: on a private copy of a project, with only the keys you tick, and with the pull requests shown instead of opened.
 
 ## Install
 

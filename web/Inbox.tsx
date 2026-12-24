@@ -30,7 +30,7 @@ function Waiting({ item, state, now }: { item: Thread | Workstream; state: AppSt
   const { busy, error, act } = useAction();
   const project = state.projects.find((p) => p.id === item.project)?.name;
   const answer = quick(item);
-  const from = isWork(item) ? [project, item.factory, item.state === "asks" && item.title] : item.draft ? [`factory ${state.drafts.find((d) => d.id === item.draft)?.name ?? "draft"}`] : [project, `thread ${item.title}`];
+  const from = isWork(item) ? [project, item.draft ? `try of ${item.factory}` : item.factory, item.state === "asks" && item.title] : item.draft ? [`factory ${state.drafts.find((d) => d.id === item.draft)?.name ?? "draft"}`] : [project, `thread ${item.title}`];
   return (
     <section className="card waiting" aria-label={item.title}>
       <div className="row wrap">
@@ -95,7 +95,7 @@ export function Inbox({ state }: { state: AppState }) {
   const [seen] = useState(state.seen);
   useEffect(() => () => void call("/seen", {}).catch(() => {}), []);
   const waiting = needsYou(state).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const since = [...state.workstreams, ...state.threads]
+  const since = [...state.workstreams, ...state.tries, ...state.threads]
     .filter((x) => x.state === "done" || x.state === "failed" || (x.state === "interrupted" && isWork(x) && x.finishedAt))
     .filter((x) => x.updatedAt > (seen.all ?? "") && x.updatedAt > (seen[x.id] ?? "") && now - Date.parse(x.updatedAt) < WEEKS)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -129,7 +129,7 @@ export function Inbox({ state }: { state: AppState }) {
                     <span style={{ display: "block" }}>{x.title}</span>
                     <span className="soft small">
                       {isWork(x)
-                        ? `${x.factory} ${{ done: "has delivered", failed: "did not work out" }[x.state as string] ?? "was interrupted"}`
+                        ? `${x.draft ? `the try of ${x.factory}` : x.factory} ${{ done: "has delivered", failed: "did not work out" }[x.state as string] ?? "was interrupted"}`
                         : x.state === "done"
                           ? "Claude Code answered"
                           : "Claude Code did not finish"}

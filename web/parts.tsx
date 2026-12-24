@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import type { FeedItem } from "../shared/types.ts";
+import type { DiffFile, FeedItem } from "../shared/types.ts";
 import { call } from "./api.ts";
 
 export const Dot = ({ state }: { state: string }) => <span className={`dot ${state}`} aria-hidden="true" />;
@@ -68,6 +68,21 @@ export function useRead<T>(path: string, deps: unknown[]): { found: T | null; er
   useEffect(() => void read(), [path, ...deps]);
   return { found, error, read };
 }
+
+/** What changes in some files, line by line. */
+export const Diff = ({ files }: { files: DiffFile[] }) =>
+  files.map((f) => (
+    <div key={f.path}>
+      <code className="small">{f.path}</code>
+      <div className="diff">
+        {f.lines.map((l, i) => (
+          <div key={i} className={l.sign === "+" ? "plus" : l.sign === "-" ? "minus" : ""}>
+            {l.sign} {l.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  ));
 
 /** Model output. Pictures are links, so opening a thread never loads something from elsewhere. */
 export const Text = ({ children }: { children: string }) => (

@@ -133,6 +133,7 @@ const bodies = {
     ]),
   }),
   draftChange: change,
+  try: z.object({ request: words, project: short.nullable(), secrets: z.array(short).max(100), limitUsd: z.number().positive().max(1e6) }),
   test,
   changedTest: z.object({ was, task: test }),
   noTest: z.object({ was }),
@@ -172,6 +173,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
     projects: store.data.projects.map((p) => (isFolder(p.folder) ? p : { ...p, missing: true })),
     threads: store.data.threads,
     workstreams: work.list,
+    tries: work.tries,
     factories: work.factories,
     drafts: drafts.list,
     missed: work.missed,
@@ -362,7 +364,10 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   });
   api.get("/drafts/:id", async (c) => c.json(await drafts.page(c.req.param("id"))));
   api.delete("/drafts/:id", async (c) => {
-    await drafts.remove(c.req.param("id"), threads);
+    const id = c.req.param("id");
+    // Nobody could find its open tries any more.
+    await Promise.all(work.tries.filter((t) => t.draft === id && !t.finishedAt).map((t) => work.stop(t.id)));
+    await drafts.remove(id, threads);
     return c.body(null, 204);
   });
   api.post("/drafts/:id/changes", async (c) => {
@@ -372,6 +377,13 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   api.post("/drafts/:id/messages", async (c) => {
     await drafts.say(c.req.param("id"), (await read(c, bodies.message)).text, threads);
     return c.body(null, 204);
+  });
+  /** Does one task with the draft, without adding it. */
+  api.post("/drafts/:id/tries", async (c) => {
+    const b = await read(c, bodies.try);
+    const id = await drafts.try(c.req.param("id"), b, b.project === null ? undefined : work.repoOf(b.project));
+    await work.refresh();
+    return c.json({ id }, 201);
   });
   api.get("/drafts/:id/files", (c) => c.json(drafts.files(c.req.param("id"))));
   api.get("/drafts/:id/file", (c) => c.json(drafts.file(c.req.param("id"), c.req.query("path") ?? "")));

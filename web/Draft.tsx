@@ -6,12 +6,14 @@ import { Files } from "./Files.tsx";
 import { capital, Composer, Dot, Problem, Top, useAction, useRead } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
 import { Conversation } from "./Threads.tsx";
+import { TryForm, TryScreen } from "./Try.tsx";
 
 const TABS = [
   ["", "Stages"],
   ["workers", "Workers"],
   ["starts", "Starts by itself"],
   ["quality", "Quality"],
+  ["try", "Try it"],
   ["files", "Files"],
   // On a wide screen the conversation is always beside the rest.
   ["claude", "Claude"],
@@ -36,6 +38,8 @@ export function DraftScreen({ state, id, tab, item }: { state: AppState; id: str
     [draft?.thread],
   );
   useEffect(() => () => clearTimeout(soon.current), []);
+  // On a phone the tabs are wider than the screen.
+  useEffect(() => void document.querySelector(".tabs [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }), [tab, !draft]);
   const news = `${steps} ${thread?.state} ${state.ofr} ${draft?.saved?.at}`;
   const { found: page, error, read } = useRead<DraftPage>(base, [news]);
   if (!draft)
@@ -98,6 +102,8 @@ export function DraftScreen({ state, id, tab, item }: { state: AppState; id: str
                     <Starts {...parts} />
                   ) : tab === "quality" ? (
                     <Quality {...parts} />
+                  ) : tab === "try" ? (
+                    item ? <TryScreen draft={draft} id={item} isScored={parts.page.scorers.length > 0} key={item} /> : <TryForm state={state} draft={draft} page={parts.page} />
                   ) : tab === "save" ? (
                     <Save {...parts} state={state} draft={draft} />
                   ) : (

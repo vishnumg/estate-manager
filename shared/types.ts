@@ -91,6 +91,8 @@ export type SpendingLimit = { on: "task" | "month"; limitUsd: number; spentUsd: 
 export type Workstream = {
   id: string;
   project: string | null;
+  /** The draft that it tries. */
+  draft?: string;
   factory: string;
   title: string;
   prompt: string;
@@ -153,7 +155,12 @@ export type WorkstreamDetail = {
   delivered: Delivered[];
   /** Other pull requests, named in what the agents say. */
   links: string[];
+  /** Only of a try, which cannot reach GitHub. */
+  tried?: { scores: TryScore[]; pulls: PretendPull[] };
 };
+export type TryScore = { scorer: string; state: "working" | "done" | "failed"; label: string; passed?: boolean; why: string };
+/** A pull request that a try would have opened. */
+export type PretendPull = { repo: string; number: number; title: string; body: string; state: "open" | "merged" | "closed"; branch: string; base: string; diff: DiffFile[] };
 
 /** A file or a link that an agent handed over. */
 export type Delivered = {
@@ -235,6 +242,8 @@ export type AppState = {
   projects: Project[];
   threads: Thread[];
   workstreams: Workstream[];
+  /** Tries of drafts. They are apart from work. */
+  tries: Workstream[];
   factories: Factory[];
   drafts: Draft[];
   missed: Missed[];
@@ -361,6 +370,8 @@ export type DraftPage = {
   unread?: string;
   /** Differs from what was saved last. */
   unsaved: boolean;
+  /** The secrets that a try can be given. `login`: a try cannot sign in without it. */
+  keys: { name: string; login: boolean; set: boolean }[];
   stages: DraftStage[];
   workers: DraftWorker[];
   starts: DraftStart[];
@@ -369,6 +380,7 @@ export type DraftPage = {
   improves: { stage: string; start?: string } | null;
   defaults: { model: string; effort: string; secrets: string[] };
 };
+export type NewTry = { request: string; project: string | null; secrets: string[]; limitUsd: number };
 export type DraftStage = {
   id: string;
   name: string;

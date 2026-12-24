@@ -875,3 +875,105 @@ test("an improvement round, from the first test task to a new version", async ({
   await expect(page.getByText("Adopted")).toBeVisible();
   expect(world.merged()).toContain(`https://github.com/ann/factories/pull/7 --squash --match-head-commit ${round?.comparison?.commit}`);
 });
+
+/** A factory with a key, a question, a pull request and a judge. */
+const mapper: Record<string, string> = {
+  "factory.yaml": `schemaVersion: "0.1"
+name: mapper
+codeForges: [github]
+repositories: []
+workerDefaults:
+  model: stub-model
+  runner: plain
+blueprint:
+  worker: foreman
+  start:
+    to: draw
+  stages:
+    draw:
+      displayName: Draw the map
+      worker: artist
+      prompt: |
+        env-shape: PICTURE_KEY
+        env: GITHUB_TOKEN
+        shell: git config --global user.name a && git config --global user.email a@b && git switch -qc south && echo south >> small.txt && git add -A && git commit -qm South && git push -q origin south && gh pr create --title "Add the southern sky" --body "The south was **missing**."
+        deliver: small.txt | The sky
+        say: The south is drawn.
+        cost: 0.5
+        gate: approval | ready
+      gates:
+        approval:
+          prompt: Hand it over?
+          outputs: "'yes' or 'no'\\nsay: The sky is whole.;finish: end | The sky is whole. |\\n"
+      to: end
+`,
+  "runners/plain.yaml": "platform:\n  os: linux\n  linux:\n    dockerImage: IMAGE\n",
+  "workers/foreman/worker.md": "---\nworkerRole: foreman\n---\nYou lead.\n",
+  "workers/artist/worker.md": "---\ndescription: Draws.\nworkerRole: custom\nsecrets: [PICTURE_KEY, GITHUB_TOKEN]\n---\nYou draw.\n",
+  "scorers/whole/scorer.md": "---\nname: Whole sky\ndescription: The map has both halves.\nscopeMode: task\nlabels:\n  - {value: pass, score: 1}\n  - {value: miss, score: 0}\npassingScore: 1\n---\nscore: pass | both halves are there\n",
+};
+
+test("a draft is tried on a private copy, before it is saved", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  test.setTimeout(180_000);
+  const image = await world.imageWithGitHub();
+  for (const [path, text] of Object.entries(mapper)) {
+    mkdirSync(dirname(`${world.home}/mapper/${path}`), { recursive: true });
+    writeFileSync(`${world.home}/mapper/${path}`, text.replace("IMAGE", image));
+  }
+  mkdirSync(`${world.home}/sky`);
+  writeFileSync(`${world.home}/sky/small.txt`, "north\n");
+  world.pushToGitHub("ann/star-atlas", ".", `${world.home}/sky`);
+  execFileSync("git", ["init", "-q", world.project]);
+  execFileSync("git", ["-C", world.project, "remote", "add", "origin", "https://github.com/ann/star-atlas.git"]);
+  await world.startOfrd();
+  await page.reload();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Add a secret" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("PICTURE_KEY");
+  await page.getByRole("textbox", { name: "Value" }).fill("picture-key-1");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: "Factories", exact: true }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
+  await page.getByRole("button", { name: "mapper" }).click();
+  await expect(page.getByLabel("Folder", { exact: true })).toHaveValue(`${world.home}/mapper`);
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await page.getByRole("button", { name: "Change with Claude" }).click();
+  await page.getByRole("link", { name: "Try it" }).click();
+
+  const form = page.getByRole("form", { name: "Try it" });
+  await expect(form.getByRole("checkbox")).toHaveCount(1);
+  await form.getByLabel("What should it do?").fill("finish: draw | | Add the southern sky");
+  await form.getByLabel("Project").selectOption("star-atlas");
+  await form.getByLabel("PICTURE_KEY").check();
+  await form.getByLabel(/Stop and ask at/).fill("3");
+  await look(page, "draft-try");
+  await form.getByRole("button", { name: "Try it" }).click();
+
+  // Its question is in the Inbox like any other, and leads back to the draft.
+  await expect(page.getByText("Hand it over?")).toBeVisible({ timeout: 90_000 });
+  await page.getByRole("link", { name: /^Inbox/ }).click();
+  await expect(page.getByText(/try of mapper/)).toBeVisible();
+  await page.getByRole("link", { name: "Read", exact: true }).click();
+  await expect(page.getByText("$0.50 of $3")).toBeVisible();
+  await page.getByRole("button", { name: "Yes" }).click();
+  const pulls = page.getByRole("region", { name: "What it would have done on GitHub" });
+  await pulls.getByText("Add the southern sky").click();
+  await expect(pulls).toContainText("in ann/star-atlas, from south to main");
+  await expect(pulls).toContainText("+ south");
+  await look(page, "draft-tried");
+  await page.getByRole("button", { name: "End it" }).click();
+  await expect(page.getByRole("region", { name: "How it was scored" })).toContainText("both halves are there", { timeout: 60_000 });
+  await look(page, "draft-scored");
+
+  // Only the ticked key was there, and nothing left the computer.
+  await page.getByRole("link", { name: "Open the full run" }).click();
+  await expect(page.getByText("PICTURE_KEY has 13 chars")).toBeVisible();
+  await expect(page.getByText("GITHUB_TOKEN is unset")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the try" }).click();
+  expect(execFileSync("git", ["-C", `${world.github}/ann/star-atlas.git`, "branch"], { encoding: "utf8" })).not.toContain("south");
+  await page.getByRole("link", { name: "Runs", exact: true }).click();
+  await expect(page.getByText("No factory has run yet.")).toBeVisible();
+});

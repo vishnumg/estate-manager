@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import type { Snapshot } from "./draft-files.ts";
 import type { AlertKinds, Draft, Project, Thread, Way } from "../shared/types.ts";
+import type { Config } from "./ofr.ts";
 
 export type Saved = {
   projects: Project[];
@@ -15,7 +16,12 @@ export type Saved = {
 };
 
 /** `before` is what was at its home when it was last the same, by path. `branch` holds its pull request. */
-export type SavedDraft = Draft & { before: Snapshot; branch?: string };
+export type SavedDraft = Draft & {
+  before: Snapshot;
+  branch?: string;
+  /** What was tried, the newest first, with the stages it had then. */
+  tries?: { id: string; config: Config }[];
+};
 
 /** How the app is opened from elsewhere. `target` is where Tailscale leads. */
 export type SavedRemote = {

@@ -46,6 +46,8 @@ export type Task = {
   trigger?: { automation: string; provider?: string; schedule?: string };
   target?: { stage?: string; worker?: string };
   trial?: unknown;
+  /** Of a factory that is not added. Its name can be that of one that is. */
+  try?: boolean;
   labels?: Record<string, string>;
   repos?: { owner: string; name: string }[];
   costUsd?: number;
@@ -91,8 +93,9 @@ export type Config = {
 export type NetworkPolicy = { allowedHosts?: string[]; deniedHosts?: string[] };
 export type ResolvedWorker = {
   workerRole?: string;
-  harness: { type: string; model?: string };
-  runner?: { name?: string };
+  harness: { type: string; model?: string; auth?: { source?: string; secretName?: string } };
+  runner?: { name?: string; platform?: { linux?: { registryCredentialSecretName?: string } } };
+  secrets?: string[];
   skills?: { name: string }[];
 };
 export type Activity = { seq: number; time: string; task: string; run?: string; kind: string } & Record<string, unknown>;

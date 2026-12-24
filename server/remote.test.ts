@@ -159,7 +159,7 @@ test("alerts say what is new, once, unless it was dealt with at the computer", a
   store.update((d) => void d.devices.push({ id: "phone", name: "Phone", way: "tailscale", hash: "", seenAt: "", push }));
   const thread = (id: string, change: Partial<Thread>) => ({ id, project: "p", title: id, mode: "default", model: "", state: "working", updatedAt: "2026-01-01T00:00:00Z", ...change }) as Thread;
   const done = (id: string) => ({ id, project: "p", factory: "maps", title: id, state: "done", updatedAt: "2026-01-01T00:00:00Z", asks: [] }) as unknown as Workstream;
-  let state = { threads: [], workstreams: [], alerts: store.data.alerts, ofr: "down" } as unknown as AppState;
+  let state = { threads: [], workstreams: [], tries: [], alerts: store.data.alerts, ofr: "down" } as unknown as AppState;
   const sent: { title: string; to: string }[] = [];
   let send: Send = async (_, text) => void sent.push(JSON.parse(text));
   const alerts = new Push(store, dir, () => state, { send: (...a) => send(...a), waitMs: 20 });

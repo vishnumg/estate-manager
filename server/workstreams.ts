@@ -1,18 +1,22 @@
 import type { IncomingMessage } from "node:http";
 import { userInfo } from "node:os";
-import type { Factory, FactoryCheck, FactorySpending, Limits, Missed, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
+import type { Factory, FactoryCheck, FactorySpending, Limits, Missed, PretendPull, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Hub } from "./hub.ts";
 import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
 import { tooOld } from "./ofr.ts";
 import { githubPlace } from "../shared/github.ts";
 import { readMissed, toFactory } from "./factories.ts";
+import { readDiff } from "./rounds.ts";
 import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
 import { pullRequests, runFeed, shownAs, toDelivered, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
 
 /** Says which project started a task, also when the project has no repository. */
 const LABEL = "estate-manager-project";
+
+type Score = { scorer: string; status: "pending" | "done" | "error"; label?: string; passed?: boolean; reasoning?: string; error?: string };
+type SealedPull = { repository: string; number: number; title: string; body: string; state: string; branch: string; base: string; diff: string };
 
 /** A task's activity, read once and then followed. */
 type Log = { events: Activity[]; ready: Promise<void>; stop: AbortController };
@@ -35,6 +39,7 @@ export class Workstreams {
   up = false;
   factories: Factory[] = [];
   list: Workstream[] = [];
+  tries: Workstream[] = [];
   missed: Missed[] = [];
 
   constructor(ofr: Ofr, store: Store, hub: Hub, changed: () => void, options: WorkOptions = {}) {
@@ -65,16 +70,17 @@ export class Workstreams {
 
   async detail(id: string): Promise<WorkstreamDetail> {
     const [task, activity] = await Promise.all([this.#ofr.get<Task>(`/tasks/${encodeURIComponent(id)}`), this.#activity(id)]);
-    const config = await this.#config(task.factory);
+    const config = task.try ? this.#tryOf(task)?.config : await this.#config(task.factory);
     const items = toItems(task, activity, config);
     const delivered = toDelivered(task);
     return {
-      workstream: toWorkstream(task, this.#projectOf(task)),
+      workstream: this.#view(task),
       stages: toStages(task, activity, config),
       items,
       runs: toRuns(task),
       delivered,
       links: pullRequests(items).filter((l) => !delivered.some((d) => d.url === l)),
+      ...(task.try && { tried: await this.#tried(id) }),
     };
   }
 
@@ -105,7 +111,7 @@ export class Workstreams {
     const events = activity.filter((e) => e.run === run);
     const model = events.findLast((e) => e.kind === "harness_started")?.model;
     return {
-      workstream: toWorkstream(task, this.#projectOf(task)),
+      workstream: this.#view(task),
       run: view,
       ...(model ? { model: String(model) } : {}),
       feed: runFeed(events),
@@ -232,23 +238,25 @@ export class Workstreams {
 
   async #read(): Promise<void> {
     try {
-      const [tasks, factories, missed] = await Promise.all([
+      const [tasks, factories, missed, tries] = await Promise.all([
         this.#ofr.get<Task[]>("/tasks?limit=200"),
         this.#ofr.get<FactoryView[]>("/factories"),
         readMissed(this.#ofr),
+        this.#store.data.drafts.some((d) => d.tries?.length) ? this.#ofr.get<Task[]>("/tasks?tries=true&limit=200") : [],
       ]);
       this.missed = missed;
       this.up = true;
       // Test runs of an improvement round are not somebody's work.
       this.#tasks = tasks.filter((t) => !t.trial);
       this.factories = factories.map(toFactory);
-      this.list = this.#tasks.map((t) => toWorkstream(t, this.#projectOf(t)));
+      this.list = this.#tasks.map((t) => this.#view(t));
+      this.tries = tries.filter((t) => t.try && this.#tryOf(t)).map((t) => this.#view(t));
     } catch (error) {
       // What was read last stays on the page, marked as old.
       this.up = false;
       if (!(error instanceof Problem)) console.error(error);
     }
-    const now = JSON.stringify([this.up, this.factories, this.list, this.missed]);
+    const now = JSON.stringify([this.up, this.factories, this.list, this.tries, this.missed]);
     if (now === this.#last) return;
     this.#last = now;
     this.#changed();
@@ -314,9 +322,42 @@ export class Workstreams {
     return project;
   }
 
+  /** The repository of a project, as ofrd names it. */
+  repoOf(id: string): { owner: string; name: string } | undefined {
+    return this.#repos(this.#project(id))[0];
+  }
   #repos(project: Project): { owner: string; name: string }[] {
     const [owner, name] = project.repo?.split("/") ?? [];
     return owner && name ? [{ owner, name }] : [];
+  }
+
+  /** What a try is of, and the stages that had. */
+  #tryOf(task: Task): { draft: string; config: Config } | undefined {
+    for (const draft of this.#store.data.drafts) {
+      const found = draft.tries?.find((t) => t.id === task.id);
+      if (found) return { draft: draft.id, config: found.config };
+    }
+    return undefined;
+  }
+  /** A try belongs to its draft, also when it works on the repository of a project. */
+  #view(task: Task): Workstream {
+    if (!task.try) return toWorkstream(task, this.#projectOf(task));
+    const draft = this.#tryOf(task)?.draft;
+    return { ...toWorkstream(task, null), ...(draft && { draft }) };
+  }
+  async #tried(id: string): Promise<NonNullable<WorkstreamDetail["tried"]>> {
+    const path = `/tasks/${encodeURIComponent(id)}`;
+    const [scores, pulls] = await Promise.all([this.#ofr.get<Score[]>(`${path}/scores`), this.#ofr.get<SealedPull[]>(`${path}/pull-requests`)]);
+    return {
+      scores: scores.map((s) => ({
+        scorer: s.scorer,
+        state: ({ pending: "working", done: "done", error: "failed" } as const)[s.status],
+        label: s.label ?? "",
+        ...(s.passed !== undefined && { passed: s.passed }),
+        why: s.reasoning ?? s.error ?? "",
+      })),
+      pulls: pulls.map((p) => ({ repo: p.repository, number: p.number, title: p.title, body: p.body, state: p.state.toLowerCase() as PretendPull["state"], branch: p.branch, base: p.base, diff: readDiff(p.diff) })),
+    };
   }
 
   /** The project that started it, or else the first with one of its repositories. */

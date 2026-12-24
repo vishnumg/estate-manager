@@ -4,12 +4,13 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { createSdkMcpServer, type Options, tool } from "@anthropic-ai/claude-agent-sdk";
 import { githubPlace } from "../shared/github.ts";
-import type { Draft, DraftChange, DraftHome, DraftPage, Factory, FactoryFile, FactoryFileText, Fault, NewDraft } from "../shared/types.ts";
+import type { Draft, DraftChange, DraftHome, DraftPage, Factory, FactoryFile, FactoryFileText, Fault, NewDraft, NewTry } from "../shared/types.ts";
 import { bring, copyFiles, hash, listAll, readIn, removeIn, type Snapshot, snapshot, writeIn } from "./draft-files.ts";
 import { changeDraft, readDraft, slug } from "./draft-spec.ts";
 import { Problem } from "./errors.ts";
-import type { FactoryView, Ofr } from "./ofr.ts";
+import { type Config, type FactoryView, type Ofr, type Task, tooOld } from "./ofr.ts";
 import { type Ran, run } from "./run.ts";
+import type { Kept } from "./secrets.ts";
 import type { SavedDraft, Store } from "./store.ts";
 import { templateFiles, writeFiles } from "./template.ts";
 import type { Threads } from "./threads.ts";
@@ -18,6 +19,7 @@ import { readYaml, showYaml } from "./yaml-file.ts";
 const GUIDE = readFileSync(new URL("./factory-guide.md", import.meta.url), "utf8");
 
 type Diagnostic = { severity: "error" | "warning"; file?: string; line?: number; message: string; help?: string };
+type Validation = { diagnostics: Diagnostic[]; manifest?: Config["manifest"]; resolved?: Config["resolved"] };
 
 /** Factories that are being made. Each is a folder of the app's own, and a conversation about it. */
 export class Drafts {
@@ -91,7 +93,21 @@ export class Drafts {
   async page(id: string): Promise<DraftPage> {
     const draft = this.#draft(id);
     const folder = this.#folder(id);
-    return { faults: await this.#check(folder), unsaved: !alike(snapshot(folder), draft.before), ...readDraft(folder) };
+    const seen = await this.#validate(folder);
+    return { faults: seen && toFaults(seen, folder), keys: await this.#keys(seen?.resolved), unsaved: !alike(snapshot(folder), draft.before), ...readDraft(folder) };
+  }
+
+  /** One sealed task with the draft as it is now. The factory is not added, and nothing reaches GitHub. */
+  async try(id: string, { request, secrets, limitUsd }: NewTry, repo?: { owner: string; name: string }): Promise<string> {
+    if (!request.trim()) throw new Problem("Say what it should do.");
+    const folder = this.#folder(id);
+    const seen = await this.#validate(folder);
+    if (!seen) throw new Problem("Open Factory Runtime is not running.", 503);
+    const wrong = toFaults(seen, folder).filter((f) => f.severity === "error");
+    if (wrong.length) throw new Problem(`Not started, because the factory would not work:\n${wrong.map(sayFault).join("\n")}`);
+    const task = await this.#ofr.post<Task>("/tries", { path: folder, prompt: request.trim(), secrets, limitUsd, ...(repo && { repo }) }).catch(tooOld);
+    this.#set(id, { tries: [{ id: task.id, config: justStages(seen) }, ...(this.#draft(id).tries ?? [])].slice(0, 20) });
+    return task.id;
   }
 
   change(id: string, change: DraftChange): void {
@@ -195,19 +211,24 @@ export class Drafts {
   }
 
   async #check(folder: string): Promise<Fault[] | null> {
+    const seen = await this.#validate(folder);
+    return seen && toFaults(seen, folder);
+  }
+  /** Null when ofrd does not run. */
+  async #validate(folder: string): Promise<Validation | null> {
     try {
-      const { diagnostics } = await this.#ofr.post<{ diagnostics: Diagnostic[] }>("/validate", { path: folder });
-      return diagnostics.map((d) => ({
-        severity: d.severity,
-        text: d.message,
-        ...(d.file && { file: d.file.startsWith(`${folder}/`) ? d.file.slice(folder.length + 1) : d.file }),
-        ...(d.line && { line: d.line }),
-        ...(d.help && { help: d.help }),
-      }));
+      return await this.#ofr.post<Validation>("/validate", { path: folder });
     } catch (e) {
       if (e instanceof Problem && e.status === 503) return null;
       throw e;
     }
+  }
+
+  async #keys(config?: Config["resolved"]): Promise<DraftPage["keys"]> {
+    const keys = triedKeys(config);
+    if (!keys.length) return [];
+    const kept = await this.#ofr.get<Kept[]>("/secrets").catch(() => []);
+    return keys.map((k) => ({ ...k, set: kept.some((x) => x.name === k.name) }));
   }
 
   #draft(id: string): SavedDraft {
@@ -228,7 +249,35 @@ export class Drafts {
     });
     this.#changed();
   }
-  #public = ({ before: _, branch: __, ...draft }: SavedDraft): Draft => draft;
+  #public = ({ before: _, branch: __, tries: ___, ...draft }: SavedDraft): Draft => draft;
+}
+
+function toFaults({ diagnostics }: Validation, folder: string): Fault[] {
+  return diagnostics.map((d) => ({
+    severity: d.severity,
+    text: d.message,
+    ...(d.file && { file: d.file.startsWith(`${folder}/`) ? d.file.slice(folder.length + 1) : d.file }),
+    ...(d.line && { line: d.line }),
+    ...(d.help && { help: d.help }),
+  }));
+}
+
+/** The secrets a try can be given: what its workers use, and what it signs in with. ofrd never gives it a token for GitHub. */
+export function triedKeys(config?: Config["resolved"]): { name: string; login: boolean }[] {
+  const all = [...Object.values(config?.workers ?? {}), ...Object.values(config?.scorers ?? {})];
+  const logins = new Set(
+    all.flatMap((w) => [w.harness.auth?.source === "secret" ? w.harness.auth.secretName : undefined, w.runner?.platform?.linux?.registryCredentialSecretName]).filter((n) => n !== undefined),
+  );
+  const used = new Set([...logins, ...Object.values(config?.workers ?? {}).flatMap((w) => w.secrets ?? [])]);
+  return [...used].filter((n) => n !== "GITHUB_TOKEN" && n !== "GH_TOKEN").sort().map((name) => ({ name, login: logins.has(name) }));
+}
+
+/** Of a factory's configuration, what shows how far work is. */
+function justStages({ manifest, resolved }: Validation): Config {
+  const inline = Object.entries(resolved?.stages ?? {}).map(([name, s]) => [name, { stage: { execution: s.stage?.execution } }]);
+  const { start, stages = {} } = manifest?.blueprint ?? {};
+  const short = Object.entries(stages).map(([name, s]) => [name, { displayName: s.displayName, to: s.to }]);
+  return { manifest: { blueprint: { ...(start && { start: { to: start.to } }), stages: Object.fromEntries(short) } }, resolved: { stages: Object.fromEntries(inline) } };
 }
 
 const alike = (a: Snapshot, b: Snapshot) => Object.keys({ ...a, ...b }).every((path) => a[path] === b[path]);

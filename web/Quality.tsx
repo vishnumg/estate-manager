@@ -3,7 +3,7 @@ import { dollars } from "../shared/news.ts";
 import { fromCron, weeklySays } from "../shared/schedule.ts";
 import type { AppState, NewTestTask, QualityView, Round, RoundPage, Tally, TestTask } from "../shared/types.ts";
 import { call } from "./api.ts";
-import { ago, Dot, money, Problem, Text, useAction, useNow, useRead } from "./parts.tsx";
+import { ago, Diff, Dot, money, Problem, Text, useAction, useNow, useRead } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
 import { FolderPicker } from "./Start.tsx";
 
@@ -447,18 +447,7 @@ export function RoundScreen({ name, id }: { name: string; id: string }) {
         {r.diff.length > 0 && (
           <section className="col" style={{ gap: 10 }} aria-label="What changes">
             <h2>What changes</h2>
-            {r.diff.map((f) => (
-              <div key={f.path}>
-                <code className="small">{f.path}</code>
-                <div className="diff">
-                  {f.lines.map((l, i) => (
-                    <div key={i} className={l.sign === "+" ? "plus" : l.sign === "-" ? "minus" : ""}>
-                      {l.sign} {l.text}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+            <Diff files={r.diff} />
           </section>
         )}
         {decide && (

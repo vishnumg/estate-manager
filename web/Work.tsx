@@ -163,11 +163,11 @@ function Missing(props: { factory: string; check: FactoryCheck; values: Values; 
 }
 
 /** Reads something of a workstream, and again each time the server says that it moved. */
-function useWork<T>(id: string, path: string): { found: T | null; error: string } {
+export function useWork<T>(id: string, path: string): { found: T | null; error: string } {
   const [found, setFound] = useState<T | null>(null);
   const [error, setError] = useState("");
   const { connections, state } = useLive();
-  const known = JSON.stringify(state?.workstreams.find((w) => w.id === id));
+  const known = JSON.stringify([...(state?.workstreams ?? []), ...(state?.tries ?? [])].find((w) => w.id === id));
   const reading = useRef({ now: false, again: false });
   const read = async () => {
     const r = reading.current;
@@ -194,7 +194,6 @@ function useWork<T>(id: string, path: string): { found: T | null; error: string 
 
 export function WorkstreamScreen({ project, id }: { project?: Project; id: string }) {
   const { found, error } = useWork<WorkstreamDetail>(id, `/workstreams/${id}`);
-  const now = useNow();
   const { busy, error: failed, act } = useAction();
   const again = useKey();
   useSeen(id, found?.workstream.updatedAt);
@@ -207,14 +206,111 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
         </div>
       </>
     );
-  const { workstream: w, stages, items, runs, delivered, links } = found;
+  const { workstream: w } = found;
   const over = w.finishedAt !== undefined;
   const base = `${project ? `/p/${project.id}` : ""}/w/${id}`;
   const post = (path: string, body: unknown = {}) => call(`/workstreams/${id}/${path}`, body);
+  const startOver = async () => go(linkTo(await call<Workstream>(`/workstreams/${id}/again`, { key: again.key })));
+  const facts = <WorkFacts found={found} base={base} />;
+  return (
+    <>
+      <Top title={w.title} sub={`${w.factory} factory`}>
+        {!over && (
+          <button type="button" className="button" disabled={busy} onClick={() => void act(() => post("stop"))}>
+            {w.state === "done" ? "End" : "Stop"}
+          </button>
+        )}
+      </Top>
+      {error && <div className="banner">{error} This is how it was last seen.</div>}
+      <div className="talk">
+        <div className="main">
+          <Following on={found}>
+            <div className="feed">
+              <WorkParts found={found} base={base} again={startOver} />
+              <Side inside>{facts}</Side>
+            </div>
+          </Following>
+          <div className="bottom">
+            <Problem text={failed} />
+            {!over && (
+              <Composer label={w.state === "done" ? "Ask for a change" : "Message the foreman"} draft={`work-${id}`} send={(text) => post("messages", { text })} />
+            )}
+          </div>
+        </div>
+        <Side>{facts}</Side>
+      </div>
+    </>
+  );
+}
+
+/** What happened in a workstream, and what it asks. */
+export function WorkParts({ found, base, again }: { found: WorkstreamDetail; base: string; again: () => unknown }) {
+  const { workstream: w, stages, items, runs, delivered, links } = found;
+  const now = useNow();
+  const { busy, error, act } = useAction();
+  const id = w.id;
+  const over = w.finishedAt !== undefined;
+  const post = (path: string, body: unknown) => call(`/workstreams/${id}/${path}`, body);
   const cut = runs.findLast((r) => r.state === "failed" && r.stage) ?? runs.findLast((r) => r.state === "failed");
-  const startOver = () =>
-    act(async () => go(linkTo(await call<Workstream>(`/workstreams/${id}/again`, { key: again.key }))));
-  const facts = (
+  return (
+    <>
+      {stages.length > 0 && (
+        <div className="chips" role="group" aria-label="Stages">
+          {stages.map((s) => (
+            <span key={s.name} className={`chip ${s.state}`}>
+              {{ done: "✓ ", now: "Now: ", waits: "Waiting: ", cut: "Cut off: ", later: "" }[s.state]}
+              {s.name}
+            </span>
+          ))}
+        </div>
+      )}
+      {w.startedBy && (
+        <p className="soft small">
+          Started by {w.startedBy} at {clock(w.createdAt)}
+        </p>
+      )}
+      {items.map((i) => (
+        <Item key={i.id} item={i} now={now} base={base} />
+      ))}
+      {(delivered.length > 0 || (links.length > 0 && w.state === "done")) && (
+        <Handed work={id} done={w.state === "done"} delivered={delivered} links={w.state === "done" ? links : []} />
+      )}
+      {w.queued && <p className="soft small" role="status">{capital(w.queued)}.</p>}
+      {w.asks.map((a) => (a.limit ? (
+        <LimitReached key={a.id} limit={a.limit} factory={w.factory} answer={(x) => post(`asks/${a.id}`, x)} />
+      ) : a.kind === "retry" ? (
+        <CutOff key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
+      ) : (
+        <Ask key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
+      )))}
+      {over && (w.state === "interrupted" || w.state === "failed") && (
+        <section className="card cut" aria-label={w.state === "interrupted" ? "Interrupted" : "Failed"}>
+          <h2>{w.state === "interrupted" ? `Interrupted${cut?.stage ? ` during ${cut.stage}` : ""}` : "This did not work out"}</h2>
+          <p className="soft">
+            {w.state === "interrupted"
+              ? "The computer or the factory runtime stopped while this was working. Starting over begins with the first stage."
+              : capital(w.about)}
+          </p>
+          <div className="row wrap">
+            <button type="button" className="button main" disabled={busy} onClick={() => void act(async () => again())}>
+              Start over
+            </button>
+            {cut && (
+              <Link to={`${base}/r/${cut.id}`} className="button">
+                Open the run
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
+      {w.state === "stopped" && <p className="soft small">Stopped {w.finishedAt && ago(w.finishedAt, now)}</p>}
+      <Problem text={error} />
+    </>
+  );
+}
+
+export function WorkFacts({ found: { workstream: w, runs }, base }: { found: WorkstreamDetail; base: string }) {
+  return (
     <>
       <dl className="pairs">
         <dt>Started</dt>
@@ -240,84 +336,6 @@ export function WorkstreamScreen({ project, id }: { project?: Project; id: strin
             <span className="soft small">{runSays(r)}</span>
           </Link>
         ))}
-      </div>
-    </>
-  );
-  return (
-    <>
-      <Top title={w.title} sub={`${w.factory} factory`}>
-        {!over && (
-          <button type="button" className="button" disabled={busy} onClick={() => void act(() => post("stop"))}>
-            {w.state === "done" ? "End" : "Stop"}
-          </button>
-        )}
-      </Top>
-      {error && <div className="banner">{error} This is how it was last seen.</div>}
-      <div className="talk">
-        <div className="main">
-          <Following on={found}>
-            <div className="feed">
-              {stages.length > 0 && (
-                <div className="chips" role="group" aria-label="Stages">
-                  {stages.map((s) => (
-                    <span key={s.name} className={`chip ${s.state}`}>
-                      {{ done: "✓ ", now: "Now: ", waits: "Waiting: ", cut: "Cut off: ", later: "" }[s.state]}
-                      {s.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {w.startedBy && (
-                <p className="soft small">
-                  Started by {w.startedBy} at {clock(w.createdAt)}
-                </p>
-              )}
-              {items.map((i) => (
-                <Item key={i.id} item={i} now={now} base={base} />
-              ))}
-              {(delivered.length > 0 || (links.length > 0 && w.state === "done")) && (
-                <Handed work={id} done={w.state === "done"} delivered={delivered} links={w.state === "done" ? links : []} />
-              )}
-              {w.queued && <p className="soft small" role="status">{capital(w.queued)}.</p>}
-              {w.asks.map((a) => (a.limit ? (
-                <LimitReached key={a.id} limit={a.limit} factory={w.factory} answer={(x) => post(`asks/${a.id}`, x)} />
-              ) : a.kind === "retry" ? (
-                <CutOff key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
-              ) : (
-                <Ask key={a.id} ask={a} answer={(x) => post(`asks/${a.id}`, x)} />
-              )))}
-              {over && (w.state === "interrupted" || w.state === "failed") && (
-                <section className="card cut" aria-label={w.state === "interrupted" ? "Interrupted" : "Failed"}>
-                  <h2>{w.state === "interrupted" ? `Interrupted${cut?.stage ? ` during ${cut.stage}` : ""}` : "This did not work out"}</h2>
-                  <p className="soft">
-                    {w.state === "interrupted"
-                      ? "The computer or the factory runtime stopped while this was working. Starting over begins with the first stage."
-                      : capital(w.about)}
-                  </p>
-                  <div className="row wrap">
-                    <button type="button" className="button main" disabled={busy} onClick={() => void startOver()}>
-                      Start over
-                    </button>
-                    {cut && (
-                      <Link to={`${base}/r/${cut.id}`} className="button">
-                        Open the run
-                      </Link>
-                    )}
-                  </div>
-                </section>
-              )}
-              {w.state === "stopped" && <p className="soft small">Stopped {w.finishedAt && ago(w.finishedAt, now)}</p>}
-              <Side inside>{facts}</Side>
-            </div>
-          </Following>
-          <div className="bottom">
-            <Problem text={failed} />
-            {!over && (
-              <Composer label={w.state === "done" ? "Ask for a change" : "Message the foreman"} draft={`work-${id}`} send={(text) => post("messages", { text })} />
-            )}
-          </div>
-        </div>
-        <Side>{facts}</Side>
       </div>
     </>
   );
@@ -588,9 +606,10 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
 
 export function RunScreen({ project, work, id }: { project?: Project; work: string; id: string }) {
   const { found, error } = useWork<RunDetail>(work, `/workstreams/${work}/runs/${id}`);
+  const draft = found?.workstream.draft;
   const back = (
-    <Link to={`${project ? `/p/${project.id}` : ""}/w/${work}`} className="button">
-      Back to the workstream
+    <Link to={draft ? `/drafts/${draft}/try/${work}` : `${project ? `/p/${project.id}` : ""}/w/${work}`} className="button">
+      {draft ? "Back to the try" : "Back to the workstream"}
     </Link>
   );
   if (!found)
@@ -651,7 +670,7 @@ export function RunScreen({ project, work, id }: { project?: Project; work: stri
               <Side inside>{facts}</Side>
             </div>
           </Following>
-          <div className="bottom soft small">To steer this run, message the foreman in the workstream.</div>
+          {!draft && <div className="bottom soft small">To steer this run, message the foreman in the workstream.</div>}
         </div>
         <Side>{facts}</Side>
       </div>

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { bring, inside, snapshot } from "./draft-files.ts";
 import { changeDraft, readDraft, slug } from "./draft-spec.ts";
+import { triedKeys } from "./drafts.ts";
 import { templateFiles, writeFiles } from "./template.ts";
 
 const temp = () => mkdtempSync(join(tmpdir(), "draft-"));
@@ -164,4 +165,14 @@ test("saving writes only what changed, and nothing over someone else's work", ()
   changeDraft(f, { kind: "worker", worker: "maker", instructions: "Best." });
   expect(() => bring(f, next, target)).toThrow("workers/foreman/worker.md");
   expect(readFileSync(join(target, "workers/maker/worker.md"), "utf8")).toContain("Better.");
+});
+
+test("a try is offered the keys of the workers and its login, and never a token for GitHub", () => {
+  const harness = { type: "claude-code" };
+  const config = {
+    workers: { a: { harness, secrets: ["GITHUB_TOKEN", "PICTURE_KEY"] }, b: { harness: { ...harness, auth: { source: "secret", secretName: "OUR_LOGIN" } }, secrets: ["GH_TOKEN", "PICTURE_KEY"] } },
+    scorers: { c: { harness, runner: { platform: { linux: { registryCredentialSecretName: "IMAGES" } } } } },
+  };
+  expect(triedKeys(config)).toEqual([{ name: "IMAGES", login: true }, { name: "OUR_LOGIN", login: true }, { name: "PICTURE_KEY", login: false }]);
+  expect(triedKeys()).toEqual([]);
 });
