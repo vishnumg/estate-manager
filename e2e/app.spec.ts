@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, OFR, test, type World } from "./world.ts";
 
@@ -275,6 +275,66 @@ test("work that reaches its limit asks", async ({ page, world }) => {
   await page.getByRole("link", { name: "Spending" }).click();
   await expect(row).toContainText("$4.00");
   await look(page, "spending");
+});
+
+test("a factory: what it does, its files, and what starts it", async ({ page, world }) => {
+  test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
+  await world.startOfrd();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "small" }).click();
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await page.getByRole("link", { name: "small" }).click();
+  const moves = page.getByRole("region", { name: "How work moves" });
+  await expect(moves.getByRole("listitem")).toHaveText(["planby plannercan ask you", "buildby builder", "tidyby builder"]);
+  await expect(page.getByRole("region", { name: "Missing secrets" })).toContainText("MAP_TOKEN");
+  await expect(page.getByRole("region", { name: "Spending" })).toContainText("$10 a workstream");
+  await look(page, "factory");
+
+  const tabs = page.getByRole("navigation", { name: "Factory" });
+  await tabs.getByRole("link", { name: "Files" }).click();
+  const text = page.getByRole("textbox", { name: "factory.yaml" });
+  await expect(text).toHaveValue(/name: small/);
+  await text.fill((await text.inputValue()).replace("Plans a change, asks, and makes it.", "Makes maps.").replace("worker: planner", "worker: nobody"));
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText(/^Not saved, because the factory would not work:\s+factory.yaml.*nobody/);
+  await look(page, "factory-files");
+  await text.fill((await text.inputValue()).replace("worker: nobody", "worker: planner"));
+  await page.getByRole("link", { name: "workers/planner/worker.md" }).click();
+  await page.getByRole("textbox", { name: "workers/planner/worker.md" }).fill("---\ndescription: Plans maps.\nworkerRole: custom\n---\nYou plan maps.\n");
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "workers/planner/worker.md" })).toHaveValue(/You plan maps/);
+  await page.getByRole("button", { name: "Save 2 files" }).click();
+  await expect(page.getByText("Saved. New workstreams use it.")).toBeVisible();
+  expect(readFileSync(`${world.factory}/factory.yaml`, "utf8")).toContain("Makes maps.");
+  expect(readFileSync(`${world.factory}/workers/planner/worker.md`, "utf8")).toContain("You plan maps.");
+  // Somebody else's change is not overwritten.
+  await page.getByRole("textbox", { name: "workers/planner/worker.md" }).fill("---\nworkerRole: custom\n---\nMine.\n");
+  writeFileSync(`${world.factory}/workers/planner/worker.md`, "---\nworkerRole: custom\n---\nTheirs.\n");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText("changed since it was read");
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByRole("textbox", { name: "workers/planner/worker.md" })).toHaveValue(/Theirs/);
+
+  await tabs.getByRole("link", { name: "Starts by itself" }).click();
+  const tidy = page.getByRole("region", { name: "Weekly tidy-up" });
+  await expect(tidy).toContainText(/Every (Sunday|Monday|Tuesday), \d+:30 [AP]M. Starts with tidy/);
+  await expect(tidy).toContainText("Not started yet");
+  await look(page, "factory-starts");
+  await tidy.getByRole("button", { name: "Run now" }).click();
+  // It starts without the check that the form makes, so it asks.
+  await expect(page.getByRole("region", { name: "Interrupted" })).toContainText("MAP_TOKEN");
+  await expect(page.getByText("Started by the automation weekly-tidy")).toBeVisible();
+  await page.getByRole("button", { name: "Stop here" }).click();
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("link", { name: "small" }).click();
+  await tabs.getByRole("link", { name: "Starts by itself" }).click();
+  await expect(tidy).toContainText("Last: just now");
+  await tabs.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("button", { name: "Remove factory" }).click();
+  await page.getByRole("button", { name: "Remove small" }).click();
+  await expect(page.getByText("None yet. A factory is a folder")).toBeVisible();
 });
 
 test("a secret for one project", async ({ page, world }) => {

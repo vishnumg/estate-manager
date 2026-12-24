@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppState, Project } from "../shared/types.ts";
 import { connect, useLive } from "./api.ts";
+import { FactoryScreen } from "./Factory.tsx";
 import { Factories } from "./Factories.tsx";
 import { Home, ProjectSettings } from "./Home.tsx";
 import { useAlerts } from "./alerts.tsx";
@@ -51,7 +52,7 @@ function App() {
   return (
     <Frame state={state} project={chosen} online={online} path={path}>
       {first === "factories" ? (
-        <Factories state={state} />
+        id ? <FactoryScreen state={state} project={chosen} name={id} tab={kind} file={thing} key={id} /> : <Factories state={state} />
       ) : first === "inbox" ? (
         <Inbox state={state} />
       ) : first === "runs" ? (
@@ -136,7 +137,8 @@ function Frame(props: { state: AppState; project?: Project; online: boolean; pat
       <Sidebar state={props.state} project={props.project} path={props.path} open={open} />
       <main className="screen">
         {!props.online && <div className="banner">Estate Manager does not answer. This page goes on when it is back.</div>}
-        <Fence key={props.path}>{props.children}</Fence>
+        {/* Files of one factory are one screen, so its list stays where it was. */}
+        <Fence key={props.path.startsWith("/factories/") ? props.path.split("/").slice(0, 4).join("/") : props.path}>{props.children}</Fence>
       </main>
     </div>
   );

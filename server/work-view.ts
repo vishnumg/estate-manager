@@ -4,7 +4,7 @@ import { Feed } from "./feed.ts";
 import type { Activity, Config, Question, Run, Stage, Task } from "./ofr.ts";
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const words = (name: string) => name.replaceAll("-", " ").replaceAll("_", " ");
+export const words = (name: string) => name.replaceAll("-", " ").replaceAll("_", " ");
 
 export function toWorkstream(task: Task, project: string | null): Workstream {
   const open = (task.questions ?? []).filter((q) => q.answer === undefined);
@@ -25,7 +25,7 @@ export function toWorkstream(task: Task, project: string | null): Workstream {
     updatedAt: task.finishedAt ?? open.at(-1)?.openedAt ?? task.createdAt,
     asks: open.filter((q) => q.kind !== "reply").map(toAsk),
     source: !t ? "You" : t.schedule ? "Schedule" : t.provider === "github" ? "GitHub" : t.provider === "slack" ? "Slack" : "Automation",
-    ...(t && { startedBy: `${t.schedule ? "the schedule" : { github: "GitHub, for", slack: "Slack, for" }[t.provider ?? ""] ?? "the automation"} ${t.automation}` }),
+    ...(t && { startedBy: `${t.schedule ? "the schedule" : { github: "GitHub, for", slack: "Slack, for" }[t.provider ?? ""] ?? "the automation"} ${t.automation}`, automation: t.automation }),
   };
 }
 

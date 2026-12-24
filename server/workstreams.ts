@@ -193,9 +193,14 @@ export class Workstreams {
     await this.#ofr.patch(`/factories/${encodeURIComponent(factory)}/settings`, limits).catch(tooOld);
   }
 
+  /** A factory's files changed, so what was read of them is old. */
+  forget(): void {
+    this.#configs.clear();
+  }
+
   async addFactory(path: string): Promise<void> {
     await this.#ofr.post("/factories", { path });
-    this.#configs.clear();
+    this.forget();
     await this.refresh();
   }
 

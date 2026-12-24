@@ -105,6 +105,8 @@ export type Workstream = {
   source: "You" | "Schedule" | "GitHub" | "Slack" | "Automation";
   /** Started by a schedule, GitHub or Slack, and which. */
   startedBy?: string;
+  /** The factory's automation that started it. */
+  automation?: string;
 };
 
 export type StageState = "done" | "now" | "waits" | "later" | "cut";
@@ -161,6 +163,47 @@ export type Delivered = {
 export type RunDetail = { workstream: Workstream; run: WorkRun; model?: string; feed: FeedItem[] };
 
 export type Factory = { name: string; path: string; description: string; workers: number };
+
+/** One factory, as its files describe it. */
+export type FactoryPage = {
+  factory: Factory;
+  /** Its Git commit, when its files are exactly as committed. */
+  commit?: string;
+  /** In the order work reaches them. Those that only an automation starts come last. */
+  stages: FactoryStage[];
+  workers: { name: string; harness: string; model: string; skills: string[]; runsIn: string; stages: string[] }[];
+  /** What judges the finished work. */
+  scorers: { name: string; model: string }[];
+  repos: string[];
+  secrets: { name: string; state: "set" | "missing" | "unreadable" }[];
+  network: { reach: "any" | "listed" | "except"; hosts: string[] };
+  spending?: FactorySpending;
+};
+export type FactoryStage = {
+  id: string;
+  name: string;
+  worker: string;
+  /** What it asks a person, if it can. */
+  asks: string[];
+  next: { to: string; when?: string }[];
+  /** Not on the way of ordinary work. */
+  apart: boolean;
+};
+export type FactoryFile = { path: string; size: number };
+/** `base` names the version that was read. A save on top of another version is refused. */
+export type FactoryFileText = { path: string; text: string; base: string };
+/** Something that starts a factory without a person. */
+export type Automation = {
+  name: string;
+  title: string;
+  on: boolean;
+  /** The stage or worker it starts with, when it is not the usual start. */
+  target?: string;
+  triggers: { provider: string; event: string; cron?: string; next?: string; url?: string }[];
+};
+/** An event that reached this computer. */
+export type Arrival = { id: string; at: string; from: string; event: string; result: string; started: string[] };
+export type StartsView = { automations: Automation[]; arrivals: Arrival[] };
 
 export type AppState = {
   projects: Project[];

@@ -55,7 +55,9 @@ export function Factories({ state }: { state: AppState }) {
             return (
               <section key={f.name} className="card" aria-label={f.name}>
                 <div className="row wrap">
-                  <h2 className="grow">{f.name}</h2>
+                  <h2 className="grow">
+                    <Link to={`/factories/${encodeURIComponent(f.name)}`}>{f.name}</Link>
+                  </h2>
                   <span className="soft small">
                     {f.workers} {f.workers === 1 ? "worker" : "workers"}
                     {busyNow > 0 && `, ${busyNow} at work`}
@@ -63,37 +65,11 @@ export function Factories({ state }: { state: AppState }) {
                 </div>
                 {f.description && <p>{f.description}</p>}
                 <p className="soft mono" style={{ overflowWrap: "anywhere" }}>{f.path}</p>
-                <Remove name={f.name} />
               </section>
             );
           })}
         </div>
       </div>
-    </>
-  );
-}
-
-function Remove({ name }: { name: string }) {
-  const [sure, setSure] = useState(false);
-  const { busy, error, act } = useAction();
-  if (!sure)
-    return (
-      <button type="button" className="link" onClick={() => setSure(true)}>
-        Remove
-      </button>
-    );
-  return (
-    <>
-      <div className="row wrap">
-        <span className="soft small grow">Its folder and past work stay. Its schedules stop.</span>
-        <button type="button" className="button" onClick={() => setSure(false)}>
-          Keep
-        </button>
-        <button type="button" className="button" disabled={busy} onClick={() => void act(() => call(`/factories/${encodeURIComponent(name)}`, undefined, "DELETE"))}>
-          Remove {name}
-        </button>
-      </div>
-      <Problem text={error} />
     </>
   );
 }

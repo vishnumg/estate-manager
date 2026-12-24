@@ -40,3 +40,8 @@ blueprint:
       worker: foreman
       prompt: "say: The new page is ready.\nfinish: end | The new page is ready. | \n"
       to: end
+    tidy:
+      worker: builder
+      outputs: What was tidied
+      prompt: "say: Tidied."
+      to: end

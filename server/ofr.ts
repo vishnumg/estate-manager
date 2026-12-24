@@ -59,16 +59,33 @@ export type Deliverable = {
   url?: string;
   deliveredAt: string;
 };
-export type FactoryView = { name: string; path: string; description?: string; workers: string[] };
+export type FactoryView = { name: string; path: string; description?: string; workers: string[]; commit?: string };
+export type Edge = { stage: string; when?: string };
 export type Stage = {
   worker?: string;
   execution?: string;
   displayName?: string;
-  to?: string | { stage: string }[] | { stage: string };
+  gates?: Record<string, { prompt?: string }>;
+  to?: string | Edge | Edge[];
 };
 export type Config = {
-  manifest: { blueprint?: { worker?: string; start?: Stage; stages?: Record<string, Stage> } };
-  resolved: { stages?: Record<string, { stage?: { execution?: string } }> };
+  manifest: {
+    blueprint?: { worker?: string; start?: Stage; stages?: Record<string, Stage> };
+    repositories?: { owner: string; name: string }[];
+    networkPolicy?: NetworkPolicy | null;
+  };
+  resolved: {
+    stages?: Record<string, { stage?: { execution?: string } }>;
+    workers?: Record<string, ResolvedWorker>;
+    scorers?: Record<string, ResolvedWorker>;
+  };
+};
+export type NetworkPolicy = { allowedHosts?: string[]; deniedHosts?: string[] };
+export type ResolvedWorker = {
+  workerRole?: string;
+  harness: { type: string; model?: string };
+  runner?: { name?: string };
+  skills?: { name: string }[];
 };
 export type Activity = { seq: number; time: string; task: string; run?: string; kind: string } & Record<string, unknown>;
 

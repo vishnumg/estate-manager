@@ -6,6 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { AppEvent, AppState, Project } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
+import { fire, listFiles, readFactory, readFile, readStarts, saveFiles } from "./factories.ts";
 import { isFolder, listFolders, makeProject, readRepo } from "./git.ts";
 import { guard } from "./guard.ts";
 import { Hub } from "./hub.ts";
@@ -57,6 +58,7 @@ const bodies = {
   limits: z.object({ taskLimitUsd: usd, monthLimitUsd: usd }),
   again: z.object({ key: z.string().min(8).max(100) }),
   seen: z.object({ id: short.optional() }),
+  files: z.object({ files: z.array(z.object({ path: z.string().min(1).max(4096), text: z.string().max(2_000_000), base: short })).min(1).max(200) }),
   factory: z.object({ path: z.string().min(1).max(4096) }),
 };
 
@@ -210,6 +212,22 @@ export function createApp({ key, store, projects, ofr = new Ofr(), threads: thre
     return c.body(null, 204);
   });
   api.get("/factories/:name/check", async (c) => c.json(await work.check(c.req.param("name"), c.req.query("project") ?? "")));
+
+  api.get("/factories/:name", async (c) => c.json(await readFactory(ofr, c.req.param("name"))));
+  api.get("/factories/:name/starts", async (c) => c.json(await readStarts(ofr, c.req.param("name"))));
+  api.post("/factories/:name/starts/:automation", async (c) => {
+    const task = await fire(ofr, c.req.param("name"), c.req.param("automation"));
+    await work.refresh();
+    return c.json({ id: task.id }, 201);
+  });
+  api.get("/factories/:name/files", async (c) => c.json(await listFiles(ofr, c.req.param("name"))));
+  api.get("/factories/:name/file", async (c) => c.json(await readFile(ofr, c.req.param("name"), c.req.query("path") ?? "")));
+  api.put("/factories/:name/files", async (c) => {
+    await saveFiles(ofr, c.req.param("name"), (await read(c, bodies.files)).files);
+    work.forget();
+    await work.refresh();
+    return c.body(null, 204);
+  });
 
   api.get("/spending", async (c) => c.json(await work.spending()));
   api.put("/factories/:name/limits", async (c) => {
