@@ -311,6 +311,8 @@ export type SecretRow = {
   state: "set" | "environment" | "infisical" | "missing" | "unreadable";
   error?: string;
 };
+/** A value that this computer has already. `place` is SuperQode Web's own word for the project or factory it was kept for. */
+export type FoundKey = { name: string; from: "shell" | "superqode" | "gh"; place?: string };
 export type SecretsView = { rows: SecretRow[] };
 export type FactoryCheck = { ready: boolean; missing: SecretNeed[]; /** What one workstream may spend; null without a limit. */ taskLimitUsd?: number | null };
 /** What a factory may spend before it asks. Null is no limit. */

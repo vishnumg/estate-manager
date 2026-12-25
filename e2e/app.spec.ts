@@ -400,6 +400,35 @@ test("a factory from GitHub and its new versions", async ({ page, world }) => {
   await expect(page.getByRole("link", { name: "Open this file on GitHub" })).toHaveAttribute("href", "https://github.com/some-one/factories/blob/main/maps/factory.yaml");
 });
 
+test("keys that the computer has already are offered, and saved with one press", async ({ page, world }) => {
+  test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
+  writeFileSync(`${world.home}/.bashrc`, "echo Welcome\nexport MAP_TOKEN=map-secret-1\n");
+  mkdirSync(`${world.home}/.local/share/superqode-web`, { recursive: true });
+  writeFileSync(`${world.home}/.local/share/superqode-web/web-settings.json`, JSON.stringify({ factory_secrets: ["MAP_TOKEN@factory:/x/small"] }));
+  await world.startOfrd();
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Factories" }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
+  await page.getByRole("button", { name: "small" }).click();
+  await expect(page.getByLabel("Folder", { exact: true })).toHaveValue(world.factory);
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("region", { name: "How work moves" })).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const found = page.getByRole("region", { name: "Found on this computer" });
+  await expect(found.getByRole("group", { name: "MAP_TOKEN" })).toHaveCount(2);
+  await expect(found).toContainText("Saved in SuperQode Web, for the factory small");
+  await look(page, "secrets-found");
+  await page.getByRole("link", { name: "New workstream" }).click();
+  await page.getByLabel("What should it do?").fill("finish: plan | | Add a page");
+  await look(page, "workstream-found");
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await found.getByRole("group", { name: "MAP_TOKEN" }).filter({ hasText: "Set in your terminal" }).getByRole("button", { name: "Use it" }).click();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expect(found).toHaveCount(0);
+  expect(world.said).not.toContain("map-secret-1");
+});
+
 test("a secret for one project", async ({ page, world }) => {
   test.skip(!OFR, "Set OFR_BIN to the folder with ofrd and stub-claude.");
   execFileSync("git", ["init", "-q", world.project]);

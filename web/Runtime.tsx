@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AppState, Container, RuntimeDefaults, RuntimeView } from "../shared/types.ts";
 import { call } from "./api.ts";
 import { bytes, Dot, Problem, useAction, useRead } from "./parts.tsx";
@@ -8,6 +8,13 @@ import { Tabs } from "./Settings.tsx";
 /** Open Factory Runtime on this computer: whether it runs, what it holds, and how it works by default. */
 export function RuntimePage({ state }: { state: AppState }) {
   const { found, error, read } = useRead<RuntimeView>("/runtime", [state.ofr, state.workstreams]);
+  // A container goes a while after its work has ended, and nothing says so.
+  const holds = !!found?.containers?.length;
+  useEffect(() => {
+    if (!holds) return;
+    const timer = setInterval(() => void read(), 3_000);
+    return () => clearInterval(timer);
+  }, [holds]);
   return (
     <>
       <Tabs at="runtime" />

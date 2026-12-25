@@ -18,6 +18,7 @@ import { Push } from "./push.ts";
 import { Remote, WayProblem } from "./remote.ts";
 import { Rounds } from "./rounds.ts";
 import { Runtime } from "./runtime.ts";
+import { FoundKeys, type Places } from "./found-keys.ts";
 import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
 import type { Store } from "./store.ts";
@@ -37,10 +38,12 @@ export type AppOptions = {
   ofr?: Ofr;
   threads?: ThreadOptions;
   work?: WorkOptions;
+  keys?: Places;
 };
 
 const words = z.string().max(200_000);
 const short = z.string().max(500);
+const secretName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, "a secret's name has letters, numbers and underscores");
 const mode = z.enum(["default", "acceptEdits", "plan"]);
 const secretFor = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("everything") }),
@@ -68,7 +71,7 @@ const change = z.discriminatedUnion("kind", [
     instructions: words.optional(),
     model: name.or(z.literal("")).optional(),
     effort: name.or(z.literal("")).optional(),
-    secrets: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, "a secret's name has letters, numbers and underscores")).max(50).nullable().optional(),
+    secrets: z.array(secretName).max(50).nullable().optional(),
   }),
   z.object({ kind: z.literal("add-worker"), name, about: words, instructions: words.min(1, "a worker needs instructions") }),
   z.object({ kind: z.literal("remove-worker"), worker: name }),
@@ -89,6 +92,7 @@ const test = z.object({
 });
 const was = z.object({ id: short, hidden: z.boolean() });
 const bodies = {
+  foundKey: z.object({ for: secretFor, name: secretName, from: z.enum(["shell", "superqode", "gh"]), place: z.string().max(4096).optional() }),
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
   noSecret: z.object({ for: secretFor }),
   project: z.discriminatedUnion("kind", [
@@ -148,7 +152,7 @@ const bodies = {
 };
 
 /** The app's server: every route, behind the guard. */
-export function createApp({ key, store, projects, drafts: draftsAt, data, port, ofr = new Ofr(), threads: threadOptions, work: workOptions }: AppOptions) {
+export function createApp({ key, store, projects, drafts: draftsAt, data, port, ofr = new Ofr(), threads: threadOptions, work: workOptions, keys }: AppOptions) {
   const hub = new Hub();
   let telling: NodeJS.Timeout | undefined;
   const changed = () => {
@@ -164,6 +168,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
 
   const rounds = new Rounds(ofr, join(data, "tests"));
+  const found = new FoundKeys(keys);
   const runtime = new Runtime(ofr);
   const connections = new Connections(ofr, runtime);
   const remote = new Remote(store, port, changed);
@@ -524,6 +529,13 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   });
 
   api.get("/secrets", async (c) => c.json(await readSecrets(ofr, work.factories.map((f) => f.name), store.data.projects)));
+  /** Which of these names have a value somewhere on this computer. */
+  api.get("/found-keys", async (c) => c.json(await found.find(z.array(secretName).max(100).parse((c.req.query("names") ?? "").split(",").filter(Boolean)))));
+  api.post("/found-keys", async (c) => {
+    const { for: to, ...key } = await read(c, bodies.foundKey);
+    await setSecret(ofr, key.name, to, await found.read(key));
+    return c.body(null, 204);
+  });
   api.put("/secrets/:name", async (c) => {
     const b = await read(c, bodies.secret);
     await setSecret(ofr, c.req.param("name"), b.for, b.value);

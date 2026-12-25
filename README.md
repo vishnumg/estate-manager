@@ -28,7 +28,7 @@ Run `./install.sh` again after a `git pull` to update both.
 | `estate-manager run` | Run it in the terminal, without systemd |
 | `estate-manager uninstall` | Remove the service and the command, and keep the data |
 
-Factories use Claude with a token of their own. Make one with `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN` in Settings, or when the first workstream asks for it. Do the same with `GITHUB_TOKEN` for factories that work on GitHub.
+Factories use Claude with a token of their own. Make one with `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN` in Settings, or when the first workstream asks for it. Do the same with `GITHUB_TOKEN` for factories that work on GitHub. When a missing key is on this computer already, the app offers it: from what your terminal sets, from SuperQode Web's entries in the system's keychain, and from the sign-in of `gh`. It copies one only when you press Use it.
 
 ## On your phone
 

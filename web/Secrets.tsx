@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppState, Project, SecretFor, SecretRow, SecretsView } from "../shared/types.ts";
+import type { AppState, FoundKey, Project, SecretFor, SecretRow, SecretsView } from "../shared/types.ts";
 import { call, useLive } from "./api.ts";
 import { Problem, useAction } from "./parts.tsx";
 import { Link } from "./router.tsx";
@@ -46,6 +46,54 @@ function useSecrets(): { rows: SecretRow[] | null; error: string; again: () => P
   };
   useEffect(() => void again(), [state?.ofr, state?.factories.length]);
   return { rows, error, again };
+}
+
+/** What a sign-in for Claude can be called. One of them is enough. */
+const LOGINS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+
+/** Offers values that this computer has already, for names that lack one. The browser never gets the values. */
+export function FoundOnComputer({ needs, saved }: { needs: { name: string; for: SecretFor }[]; saved: () => Promise<unknown> | void }) {
+  const [found, setFound] = useState<FoundKey[]>([]);
+  const { busy, error, act } = useAction();
+  const all = needs.flatMap((n) => (LOGINS.includes(n.name) ? LOGINS.map((name) => ({ ...n, name })) : [n]));
+  const names = [...new Set(all.map((n) => n.name))].join();
+  useEffect(() => {
+    let here = true;
+    setFound([]);
+    if (names) void call<FoundKey[]>(`/found-keys?names=${names}`).then((f) => here && setFound(f), () => {});
+    return () => void (here = false);
+  }, [names]);
+  const offers = found.flatMap((f) => all.filter((n) => n.name === f.name).map((n) => ({ ...f, for: n.for })));
+  if (!offers.length) return null;
+  return (
+    <section className="card" aria-label="Found on this computer">
+      <h2>Found on this computer</h2>
+      <p className="soft">These are here already. Using one saves a copy for your factories.</p>
+      {offers.map((o) => (
+        <div key={JSON.stringify(o)} className="row" role="group" aria-label={o.name}>
+          <div className="grow" style={{ overflowWrap: "anywhere" }}>
+            <span className="mono">{o.name}</span>
+            <div className="soft small">
+              {fromSays(o)}
+              {o.for.kind === "factory" && `. Used by ${o.for.factory}`}
+            </div>
+          </div>
+          <button type="button" className="button" disabled={busy} onClick={() => void act(async () => (await call("/found-keys", o), await saved()))}>
+            Use it
+          </button>
+        </div>
+      ))}
+      <Problem text={error} />
+    </section>
+  );
+}
+
+function fromSays({ name, from, place = "" }: FoundKey): string {
+  if (from === "gh") return "Your GitHub sign-in in gh. It can usually change every repository that you can";
+  const [kind, ...rest] = place.split(":");
+  const where = rest.join(":");
+  const says = from === "shell" ? "Set in your terminal" : `Saved in SuperQode Web${place && `, for the ${kind} ${kind === "factory" ? where.split("/").filter(Boolean).at(-1) : where}`}`;
+  return name === "ANTHROPIC_API_KEY" ? `${says}. Its use is billed apart from a Claude subscription` : says;
 }
 
 /** `fixed` is a known name and place, whose value is set or replaced. */
@@ -198,6 +246,7 @@ export function Secrets({ state }: { state: AppState }) {
             />
           )}
           {state.ofr === "up" && <Problem text={error} />}
+          <FoundOnComputer needs={rows?.filter((r) => r.state === "missing") ?? []} saved={again} />
           {rows?.length === 0 && <p className="soft">None yet. What your factories need shows here.</p>}
           {!!rows?.length && (
             <div style={{ overflowX: "auto" }}>

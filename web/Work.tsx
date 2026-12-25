@@ -5,7 +5,7 @@ import { call, useEvents, useLive, useSeen } from "./api.ts";
 import { ago, bytes, capital, clock, Composer, Dot, FeedView, Following, lasted, money, Problem, Side, Text, Top, useAction, useNow } from "./parts.tsx";
 import { raised } from "./Inbox.tsx";
 import { go, Link } from "./router.tsx";
-import { SecretValue, tidy } from "./Secrets.tsx";
+import { FoundOnComputer, SecretValue, tidy } from "./Secrets.tsx";
 import { answerSays } from "./Sidebar.tsx";
 
 /** One key for each press of Start, so that a press whose answer got lost can be repeated. */
@@ -110,6 +110,7 @@ export function NewWorkstream({ state, project }: { state: AppState; project: Pr
                 What should it do?
                 <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} autoFocus />
               </label>
+              {check && !check.ready && <FoundOnComputer needs={check.missing.map((m) => ({ name: m.names[0] ?? "", for: m.for }))} saved={() => look(factory.name)} />}
               {check && !check.ready && <Missing factory={factory.name} check={check} values={values} change={setValues} />}
               <Problem text={error} />
               <div className="row wrap">
