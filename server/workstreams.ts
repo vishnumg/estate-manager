@@ -221,7 +221,7 @@ export class Workstreams {
     const place = "github" in from ? { github: githubPlace(from.github) } : from;
     const view = await this.#ofr.post<FactoryView>("/factories", place).catch((e) => {
       if (e instanceof Problem && "github" in from && /missing field `path`/.test(e.message))
-        throw new Problem("This version of Open Factory Runtime is too old for factories from GitHub. Update it with ./install.sh.", 409);
+        throw new Problem("The Open Factory Runtime that is running is too old for factories from GitHub. Run ./install.sh in the estate-manager folder, which updates and restarts it.", 409);
       throw e;
     });
     this.forget();

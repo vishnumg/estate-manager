@@ -184,7 +184,7 @@ export class Ofr {
 /** For addresses that an older ofrd does not know: it answers those without words of its own. */
 export function tooOld(error: unknown): never {
   if (error instanceof Problem && (error.status === 405 || (error.status === 404 && error.message.startsWith("Open Factory Runtime answered"))))
-    throw new Problem("This version of Open Factory Runtime is too old for this. Update it with ./install.sh.", 409);
+    throw new Problem("The Open Factory Runtime that is running is older than this app. Run ./install.sh in the estate-manager folder, which updates and restarts it.", 409);
   throw error;
 }
 

@@ -33,6 +33,12 @@ ask() {
   [[ "$answer" =~ ^[Yy] ]]
 }
 
+has_systemd() { command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; }
+keep() {
+  say "The factory runtime stays as it is. What needs a newer one will not work in the app."
+  with_ofr=0
+}
+
 # Look first, so that nothing is half done when something is missing.
 command -v git >/dev/null || die "Git is missing. Install it first."
 command -v node >/dev/null || die "Node.js is missing. Install version 22.18 or later from https://nodejs.org."
@@ -50,8 +56,13 @@ pnpm build
 
 if [ "$with_ofr" = 1 ]; then
   if [ -f "$units/ofrd.service" ] && ! grep -qF "$ofr/" "$units/ofrd.service"; then
-    ask "A factory runtime is already installed from another folder. Replace it? Its factories, tasks and secrets stay." || with_ofr=0
+    ask "A factory runtime is already installed from another folder. Replace it? Its factories, tasks and secrets stay." || keep
   fi
+fi
+by_hand=""
+if [ "$with_ofr" = 1 ] && has_systemd && ! systemctl --user is-active --quiet ofrd.service; then
+  by_hand="$(pgrep -u "$(id -u)" -x ofrd || true)"
+  [ -z "$by_hand" ] || ask "A factory runtime is running that was started by hand. Stop it once the new one is built, and run that as a service?" || keep
 fi
 if [ "$with_ofr" = 1 ]; then
   say "Building the factory runtime. The first time takes some minutes."
@@ -64,14 +75,27 @@ fi
 mkdir -p "$bin"
 ln -sf "$PWD/bin/estate-manager" "$bin/estate-manager"
 
-if ! command -v systemctl >/dev/null || ! systemctl --user show-environment >/dev/null 2>&1; then
+if ! has_systemd; then
   say "Built. This computer has no systemd for users, so start them by hand, each in a terminal of its own:"
   [ "$with_ofr" = 1 ] && echo "  $ofr/scripts/ofrd-service run"
   echo "  $bin/estate-manager run"
   exit 0
 fi
 
-[ "$with_ofr" = 1 ] && "$ofr/scripts/ofrd-service" install --ofrd "$ofr/target/release/ofrd"
+if [ "$with_ofr" = 1 ]; then
+  built="$ofr/target/release/ofrd"
+  for pid in $by_hand; do
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  done
+  "$ofr/scripts/ofrd-service" install --ofrd "$built"
+  # That starts the service, but one that runs already goes on with the old program.
+  pid="$(systemctl --user show ofrd.service -p MainPID --value)"
+  if ! cmp -s "/proc/$pid/exe" "$built"; then
+    say "Restarting the factory runtime, so that the new version runs. Work that this cuts off asks whether to try again."
+    "$ofr/scripts/ofrd-service" restart
+  fi
+fi
 
 # PATH is kept as it is now, so that the app finds claude, git and gh as this shell does.
 mkdir -p "$units"
