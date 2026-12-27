@@ -581,7 +581,7 @@ function Starts({ page, base, change }: Parts) {
           <button type="button" className="button" onClick={() => setAdding(true)}>
             Add a schedule
           </button>
-          <span className="soft small">For a start from GitHub, Slack or another program, tell Claude when it should start.</span>
+          <span className="soft small">For a start from GitHub, Slack, Linear or another program, tell Claude when it should start.</span>
         </div>
       )}
     </>

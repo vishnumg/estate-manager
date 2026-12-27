@@ -754,7 +754,7 @@ test("the runtime: its log, its containers and its defaults", async ({ page, wor
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
 });
 
-test("connections: a public address, Slack, Infisical and Langfuse", async ({ page, world }) => {
+test("connections: a public address, Slack, Linear, Infisical and Langfuse", async ({ page, world }) => {
   test.skip(!OFR, "needs ofrd");
   await world.installService();
   await world.startOfrd();
@@ -780,6 +780,18 @@ test("connections: a public address, Slack, Infisical and Langfuse", async ({ pa
   await service("Slack").getByLabel("Bot token").fill("xoxb-1");
   await service("Slack").getByRole("button", { name: "Save" }).click();
   await expect(service("Slack")).toContainText("Set up. No factory listens yet.");
+
+  await service("Linear").getByRole("button", { name: "Set up" }).click();
+  await expect(service("Linear")).toContainText("https://hooks.example.com/hooks/linear");
+  const link = new URL((await service("Linear").getByRole("link", { name: "create the application" }).getAttribute("href")) ?? "");
+  expect(JSON.parse(link.searchParams.get("manifest") ?? "").oauth).toMatchObject({ redirect_uris: ["https://hooks.example.com"], grant_types: ["authorization_code", "client_credentials"] });
+  await look(page, "connections-linear");
+  await service("Linear").getByLabel("Client ID").fill("client-1");
+  await service("Linear").getByLabel("Client secret").fill("secret-1");
+  await expect(service("Linear").getByRole("button", { name: "Save" })).toBeDisabled();
+  await service("Linear").getByLabel("Signing secret").fill("signing-1");
+  await service("Linear").getByRole("button", { name: "Save" }).click();
+  await expect(service("Linear")).toContainText("Set up. No factory listens yet.");
 
   await service("Infisical").getByRole("button", { name: "Set up" }).click();
   await service("Infisical").getByLabel("Project ID").fill("p1");

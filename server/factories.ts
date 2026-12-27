@@ -155,7 +155,7 @@ const toAutomation = (a: AutomationView): Automation => {
 export const toArrival = (d: Delivery): Arrival => ({
   id: d.id,
   at: d.receivedAt,
-  from: d.source.startsWith("webhooks/") ? `Webhook ${d.source.slice(9)}` : d.source === "slack" ? "Slack" : d.source === "forges/github" ? "GitHub" : d.source,
+  from: d.source.startsWith("webhooks/") ? `Webhook ${d.source.slice(9)}` : d.source === "slack" ? "Slack" : d.source === "linear" ? "Linear" : d.source === "forges/github" ? "GitHub" : d.source,
   event: words(d.event ?? "event"),
   result: d.started?.length ? "Started work" : (d.note ?? { accepted: "Nothing listens for this", duplicate: "Came twice, ignored", rejected: "Refused" }[d.outcome]),
   started: d.started?.map((s) => s.task) ?? [],

@@ -49,7 +49,7 @@ Test tasks stay on this computer, never in the factory. Hide some of them: the w
 
 ## Settings of the factory runtime
 
-Settings, Runtime shows whether ofr runs, its log and its containers, and sets how many runs work at once, their size and their waiting times. Settings, Connections sets up Slack, a public address for events, Infisical and Langfuse. Both change ofr's own files, `~/.config/ofr/ofrd.toml` and `ofrd.env`, keep what you wrote there, and let ofr check the result first. New settings work after a restart, which has a button too.
+Settings, Runtime shows whether ofr runs, its log and its containers, and sets how many runs work at once, their size and their waiting times. Settings, Connections sets up Slack, Linear, a public address for events, Infisical and Langfuse. Both change ofr's own files, `~/.config/ofr/ofrd.toml` and `ofrd.env`, keep what you wrote there, and let ofr check the result first. New settings work after a restart, which has a button too.
 
 ## Where things are
 

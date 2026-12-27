@@ -28,6 +28,7 @@ export function Connections({ state }: { state: AppState }) {
               <GitHub {...part} />
               <Address {...part} />
               <Slack view={part.view} read={read} />
+              <Linear view={part.view} read={read} />
               <Infisical {...part} />
               <Langfuse {...part} />
               {!part.view.canChange && <p className="soft small">The runtime is not a service here, so its settings can only be changed in its own file.</p>}
@@ -137,7 +138,7 @@ function Address({ view, saved }: Part) {
   return (
     <Service
       name="Public address"
-      about="Lets GitHub and Slack reach this computer. Opens only the address for events, never this app."
+      about="Lets GitHub, Slack and Linear reach this computer. Opens only the address for events, never this app."
       now={view.address ? (view.isAddressInUse ? `On, at ${view.address}` : `${view.address}, once the runtime has started again`) : "Off"}
       {...(view.canChange && { button: view.address ? "Manage" : "Set up" })}
       open={open}
@@ -225,6 +226,87 @@ function Slack({ view, read }: { view: ConnectionsView; read: () => Promise<void
             , choose Create New App, From an app manifest, and paste this. Then install the app to your workspace and invite it to the channels.
           </p>
           <Command>{manifest(view.address)}</Command>
+        </Fields>
+      )}
+    </Service>
+  );
+}
+
+/** Opens Linear's form for a new application, filled in. Its name may not have "Linear" in it. */
+const linearApp = (address: string) =>
+  `https://linear.app/settings/api/applications/new?manifest=${encodeURIComponent(
+    JSON.stringify({
+      schemaVersion: "1.0.0",
+      distribution: "private",
+      display: { name: "ofr", description: "Software factories that work on issues." },
+      developer: { name: "ofr" },
+      oauth: { client_name: "ofr", client_uri: address, redirect_uris: [address], grant_types: ["authorization_code", "client_credentials"] },
+    }),
+  )}`;
+
+function Linear({ view, read }: { view: ConnectionsView; read: () => Promise<void> }) {
+  const now = useNow();
+  const [open, setOpen] = useState(false);
+  const { linear } = view;
+  const starts = linear?.listeners.map((l) => (l.labels.length ? `${l.labels.join(" or ")} starts ${l.factory}` : `every label starts ${l.factory}`)) ?? [];
+  const says = !linear
+    ? view.slack
+      ? "Needs a newer runtime. Update the app to get it."
+      : "The runtime does not answer"
+    : linear.missing.length
+      ? "Not set up"
+      : [starts.length ? `On an issue, the label ${starts.join(", ")}.` : "Set up. No factory listens yet.", linear.eventAt && `Last event ${ago(linear.eventAt, now)}.`].filter(Boolean).join(" ");
+  const field = (id: string, name: string, more: string, isSecret = true) => ({ id, says: name, value: "", isSecret, isOptional: !linear?.missing.includes(id), more });
+  return (
+    <Service
+      name="Linear"
+      about="Label an issue to start a factory on it, get its questions and answer as comments."
+      now={says}
+      {...(linear && { button: linear.missing.length ? "Set up" : "Manage" })}
+      open={open}
+      toggle={() => setOpen(true)}
+    >
+      {linear?.refused && (
+        <p className="small">
+          The last event was refused {ago(linear.refused.at, now)}: {linear.refused.reason}
+        </p>
+      )}
+      {!view.address ? (
+        <div className="row wrap">
+          <span className="soft small grow">Linear needs the public address first.</span>
+          <button type="button" className="button" onClick={() => setOpen(false)}>
+            Close
+          </button>
+        </div>
+      ) : (
+        <Fields
+          fields={[
+            field("LINEAR_CLIENT_ID", "Client ID", "On the application's page.", false),
+            field("LINEAR_CLIENT_SECRET", "Client secret", "On the same page."),
+            field("LINEAR_WEBHOOK_SECRET", "Signing secret", "On the webhook's page."),
+          ]}
+          save={async (typed) => {
+            for (const [name, value] of Object.entries(typed)) if (value) await call(`/secrets/${name}`, { for: { kind: "everything" }, value }, "PUT");
+            await read();
+          }}
+          close={() => setOpen(false)}
+        >
+          <p className="soft small">
+            You have to be an admin of the Linear workspace. First{" "}
+            <a href={linearApp(view.address)} target="_blank" rel="noreferrer">
+              create the application
+            </a>
+            . The form is filled in; check that Client credentials is on.
+          </p>
+          <p className="soft small">
+            Then{" "}
+            <a href="https://linear.app/settings/api" target="_blank" rel="noreferrer">
+              create a webhook
+            </a>{" "}
+            for Issues and Comments with this address:
+          </p>
+          <Command>{`${view.address}/hooks/linear`}</Command>
+          <p className="soft small">Last, link each Linear project to its GitHub repository, under the project's resources, so that a factory knows where to work.</p>
         </Fields>
       )}
     </Service>

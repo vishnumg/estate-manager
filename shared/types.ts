@@ -109,8 +109,8 @@ export type Workstream = {
   /** When it last asked, delivered or ended, or else when it started. */
   updatedAt: string;
   asks: WorkAsk[];
-  source: "You" | "Schedule" | "GitHub" | "Slack" | "Automation";
-  /** Started by a schedule, GitHub or Slack, and which. */
+  source: "You" | "Schedule" | "GitHub" | "Slack" | "Linear" | "Automation";
+  /** Started by a schedule, GitHub, Slack or Linear, and which. */
   startedBy?: string;
   /** The factory's automation that started it. */
   automation?: string;
@@ -464,7 +464,14 @@ export type ConnectionsView = {
     refused?: { at: string; reason: string };
     listeners: { factory: string; channels: string[] }[];
   };
-  /** Where GitHub and Slack send events. */
+  /** Absent also when ofrd is too old for Linear. */
+  linear?: {
+    missing: string[];
+    eventAt?: string;
+    refused?: { at: string; reason: string };
+    listeners: { factory: string; labels: string[] }[];
+  };
+  /** Where GitHub, Slack and Linear send events. */
   address?: string;
   /** False until ofrd has started with it. */
   isAddressInUse: boolean;
