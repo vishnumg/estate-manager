@@ -38,6 +38,9 @@ test("first start, a project, and a thread that goes on after the app was away",
   await look(page, "setup");
   await addProject(page, world);
   await look(page, "empty-project");
+  await page.goto(`${page.url()}/tasks`);
+  await expect(page.getByRole("heading", { name: "This project is not on GitHub" })).toBeVisible();
+  await page.goBack();
 
   await page.getByRole("link", { name: "Start thread" }).click();
   await expect(page.getByRole("option", { name: /opus|sonnet/i }).first()).toBeAttached();
@@ -903,6 +906,155 @@ test("an improvement round, from the first test task to a new version", async ({
   await page.getByRole("button", { name: "Adopt" }).click();
   await expect(page.getByText("Adopted")).toBeVisible();
   expect(world.merged()).toContain(`https://github.com/ann/factories/pull/7 --squash --match-head-commit ${round?.comparison?.commit}`);
+});
+
+/** A factory that plans tasks for the project's list, and does them. */
+const planner: Record<string, string> = {
+  "factory.yaml": `schemaVersion: "0.1"
+name: builders
+codeForges: [github]
+repositories: []
+workerDefaults:
+  model: stub-model
+  runner: plain
+blueprint:
+  worker: foreman
+  x-task-list: {stage: build}
+  start:
+    to: plan
+  stages:
+    plan:
+      worker: planner
+      prompt: Plan it.
+      gates:
+        approval:
+          prompt: Approve this plan?
+          outputs: "'approved', or 'changes' with what to change"
+          x-answers: [approved, changes]
+          x-approves-tasks: approved
+      to:
+        - {stage: end, when: The tasks are on the list.}
+        - {stage: build, when: Otherwise.}
+    build:
+      worker: builder
+      prompt: Build it.
+      to: end
+`,
+  "runners/plain.yaml": "platform:\n  os: linux\n  linux:\n    dockerImage: IMAGE\n",
+  "workers/foreman/worker.md": "---\nworkerRole: foreman\n---\nYou lead.\n",
+  "workers/planner/worker.md": "---\ndescription: Plans.\nworkerRole: custom\n---\nYou plan.\n",
+  "workers/builder/worker.md": "---\ndescription: Builds.\nworkerRole: custom\n---\nYou build.\n",
+};
+
+test("an approved plan becomes a task list, which a person keeps", async ({ page, world }) => {
+  test.skip(!OFR, "needs ofrd");
+  test.setTimeout(180_000);
+  const image = await world.imageWithGitHub();
+  for (const [path, text] of Object.entries(planner)) {
+    mkdirSync(dirname(`${world.home}/builders/${path}`), { recursive: true });
+    writeFileSync(`${world.home}/builders/${path}`, text.replace("IMAGE", image));
+  }
+  mkdirSync(`${world.home}/sky`);
+  writeFileSync(`${world.home}/sky/small.txt`, "north\n");
+  world.pushToGitHub("ann/star-atlas", ".", `${world.home}/sky`);
+  execFileSync("git", ["init", "-q", world.project]);
+  execFileSync("git", ["-C", world.project, "remote", "add", "origin", "https://github.com/ann/star-atlas.git"]);
+  await addProject(page, world);
+  await page.getByRole("link", { name: "Task list" }).click();
+  await expect(page.getByRole("heading", { name: "The factory runtime is not running" })).toBeVisible();
+  await world.startOfrd();
+  await expect(page.getByText("Nothing is on the list yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Add task" }).click();
+  await expect(page.getByText("A factory does the tasks.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Factories", exact: true }).click();
+  await page.getByRole("button", { name: "Add a factory" }).click();
+  await page.getByRole("button", { name: "Folder on this computer" }).click();
+  await page.getByRole("button", { name: "builders" }).click();
+  await expect(page.getByLabel("Folder", { exact: true })).toHaveValue(`${world.home}/builders`);
+  await page.getByRole("button", { name: "Add factory" }).click();
+  await expect(page.getByRole("region", { name: "How work moves" })).toBeVisible();
+
+  await page.getByRole("link", { name: "New workstream" }).click();
+  const works = "say: finish: end ¦ It is in.";
+  await page
+    .getByLabel("What should it do?")
+    .fill(`Make it sing\nfinish: plan | | propose: Sound first, then a way to mute it. | Play a sound | ${works} | | Mute button | ${works} | 1;suggest: Tidy the menu | It has grown.;gate: approval | Two tasks`);
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const ask = page.getByRole("region", { name: "Question" });
+  await expect(ask).toContainText("Mute button (after 1)");
+  await look(page, "task-list-approval");
+  await page.getByRole("link", { name: "Inbox 1" }).click();
+  const waits = page.getByRole("region", { name: "Needs you" });
+  await expect(waits).toContainText("Approve this plan?");
+  await expect(waits.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await waits.getByRole("link", { name: "Read" }).click();
+  const limit = ask.getByLabel("Limit for the 2 tasks together, in $");
+  await expect(limit).toHaveValue("20");
+  await limit.fill("");
+  await expect(ask.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await limit.fill("$8");
+  await ask.getByRole("button", { name: "Approve" }).click();
+
+  await page.getByRole("link", { name: /^Task list/ }).click();
+  const order = page.getByRole("region", { name: "In order" });
+  const row = (name: string) => page.getByRole("group", { name });
+  await expect(row("Play a sound")).toContainText("Finished without a pull request, end its workstream to go on");
+  await expect(row("Mute button")).toContainText("Waits for #2");
+  await expect(page.getByRole("form", { name: "Plan" })).toContainText("$0.00 spent of $8");
+  await expect(page.getByRole("region", { name: "Suggested" })).toContainText("Tidy the menu");
+  await expect(page.getByRole("link", { name: "Task list 1 in progress, 1 to do, 1 suggested" })).toBeVisible();
+
+  // A person adds one, orders them, and puts a suggestion on the list.
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("no other starts by itself")).toBeVisible();
+  await page.getByRole("button", { name: "Add task" }).click();
+  const form = page.getByRole("form", { name: "New task" });
+  await form.getByLabel("Title").fill("Louder sounds");
+  await form.getByLabel("What should be true when it is done?").fill("It can be **louder**.");
+  await form.getByLabel("#3 Mute button").check();
+  await look(page, "task-list-new");
+  await form.getByRole("button", { name: "Add to the list" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(row("Louder sounds")).toContainText("Waits for #3");
+  await row("Tidy the menu").locator("summary").click();
+  await row("Tidy the menu").getByRole("button", { name: "Put on the list" }).click();
+  await expect(order.getByRole("group", { name: "Tidy the menu" })).toContainText("The list is paused");
+  await row("Louder sounds").locator("summary").click();
+  await row("Louder sounds").getByRole("button", { name: "Edit" }).click();
+  await row("Louder sounds").getByLabel("Title").fill("Much louder sounds");
+  await row("Louder sounds").getByRole("button", { name: "Save" }).click();
+  await expect(row("Much louder sounds")).toBeVisible();
+  const titles = () => order.getByRole("group").evaluateAll((all) => all.map((x) => x.getAttribute("aria-label")));
+  const before = await titles();
+  expect(before).toHaveLength(4);
+  const last = before.at(-1) ?? "";
+  if (!(await row(last).getByRole("button", { name: "Move up" }).isVisible())) await row(last).locator("summary").click();
+  await row(last).getByRole("button", { name: "Move up" }).click();
+  await expect.poll(titles).toEqual([before[0], before[1], last, before[2]]);
+  await row(last).getByRole("button", { name: "Move down" }).click();
+  await expect.poll(titles).toEqual(before);
+  await look(page, "task-list");
+  await row("Tidy the menu").locator("summary").click();
+  await row("Tidy the menu").getByRole("button", { name: "Drop" }).click();
+  await expect(page.getByText("1 done or dropped")).toBeVisible();
+  const plan = page.getByRole("form", { name: "Plan" });
+  await plan.getByLabel("Limit for all its tasks, in $").fill("12");
+  await plan.getByRole("button", { name: "Save limit" }).click();
+  await expect(plan).toContainText("of $12");
+
+  // One that ends without a merged pull request waits for a person, and then the next starts.
+  await row("Play a sound").locator("summary").click();
+  await row("Play a sound").getByRole("link", { name: "workstream" }).click();
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("link", { name: /^Task list/ }).click();
+  await expect(row("Play a sound")).toContainText("Stuck, its task ended without a pull request");
+  await look(page, "task-list-stuck");
+  await row("Play a sound").locator("summary").click();
+  await row("Play a sound").getByRole("button", { name: "Mark as done" }).click();
+  await expect(row("Mute button")).toContainText("The list is paused");
+  await page.getByRole("button", { name: "Go on" }).click();
+  await expect(row("Mute button")).toContainText("Finished without a pull request");
 });
 
 /** A factory with a key, a question, a pull request and a judge. */

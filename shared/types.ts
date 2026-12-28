@@ -83,6 +83,48 @@ export type WorkAsk = {
   choices: string[];
   openedAt: string;
   limit?: SpendingLimit;
+  /** Tasks that go on the project's list with the answer `approve`, and what they may spend together. */
+  proposal?: { tasks: number; approve: string; limitUsd?: number };
+};
+
+export type ListedStatus = "suggested" | "todo" | "working" | "stuck" | "done" | "dropped";
+
+/** One task on a project's list. */
+export type ListedTask = {
+  /** Its number in the project, which never changes. */
+  number: number;
+  title: string;
+  /** What has to be true when it is done. */
+  text: string;
+  status: ListedStatus;
+  factory: string;
+  /** The tasks that have to be over first. */
+  waitsFor: number[];
+  plan?: string;
+  /** The person who added it. */
+  addedBy?: string;
+  /** The workstreams that worked on it, the latest last. */
+  work: string[];
+  pullRequests: string[];
+  spentUsd?: number;
+  /** Why it does not start yet, is stuck, or was done without a pull request. */
+  reason?: string;
+  addedAt: string;
+  finishedAt?: string;
+};
+/** A plan that was approved. Its tasks share a limit. */
+export type ListedPlan = { id: string; /** The workstream that made it. */ work: string; text: string; limitUsd?: number; spentUsd: number };
+/** What is to do in a project, in order. */
+export type TaskList = { paused: boolean; tasks: ListedTask[]; plans: ListedPlan[] };
+/** A list in short. */
+export type ListCount = { project: string; paused: boolean; suggested: number; todo: number; working: number; stuck: number; done: number; changedAt: string };
+export type TaskListChange = {
+  title?: string;
+  text?: string;
+  status?: "todo" | "done" | "dropped";
+  waitsFor?: number[];
+  /** Moves it before this one, or with null to the end. */
+  before?: number | null;
 };
 
 /** A limit that was reached: of this workstream, or of its factory for the month. */
@@ -247,6 +289,8 @@ export type AppState = {
   factories: Factory[];
   drafts: Draft[];
   missed: Missed[];
+  /** The task lists that have anything on them. */
+  lists: ListCount[];
   /** When the Inbox was last left (`all`), and when each thread and workstream was last looked at. */
   seen: Record<string, string>;
   /** What is worth an alert. */
@@ -318,7 +362,7 @@ export type FactoryCheck = { ready: boolean; missing: SecretNeed[]; /** What one
 /** What a factory may spend before it asks. Null is no limit. */
 export type Limits = { taskLimitUsd: number | null; monthLimitUsd: number | null };
 export type FactorySpending = Limits & { factory: string; monthSpentUsd: number };
-export type WorkAnswer = { choice?: string; text?: string; /** With "raise". */ limitUsd?: number };
+export type WorkAnswer = { choice?: string; text?: string; /** With "raise", or for the tasks of a plan. */ limitUsd?: number };
 
 export type SetupCheck = {
   id: "docker" | "ofr" | "claude" | "github";
