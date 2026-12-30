@@ -241,6 +241,14 @@ a.line:hover { background: #0b0b0c; color: var(--text); }
 .ways dd { margin: 4px 0 0; }
 .ways strong { font-weight: 500; color: var(--text); }
 details > summary { cursor: pointer; }
+.listed > summary { list-style: none; }
+.listed > summary::-webkit-details-marker { display: none; }
+.listed > summary:hover { background: #0b0b0c; }
+.listed > .more { padding: 16px 0 20px 22px; border-bottom: 1px solid var(--line); }
+.waits-for { border: 0; margin: 0; padding: 0; }
+.waits-for legend { padding: 0 0 7px; }
+.waits-for .row { color: var(--text); }
+.waits-for input { width: auto; min-height: 0; }
 .files { flex: 1; min-height: 0; display: flex; }
 .files nav { flex: none; width: 300px; overflow-y: auto; padding: 12px; border-right: 1px solid var(--line); }
 .files nav a { display: block; padding: 7px 10px; border-radius: 8px; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }

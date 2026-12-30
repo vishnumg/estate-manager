@@ -74,6 +74,9 @@ function toAsk(q: Question): WorkAsk {
     choices: q.answers?.length ? q.answers : quoted(q.outputs ?? ""),
     openedAt: q.openedAt,
     ...(q.limit && { limit: q.limit }),
+    ...(q.proposal && {
+      proposal: { tasks: q.proposal.tasks, approve: q.proposal.approve, ...(q.proposal.limitUsd !== undefined && { limitUsd: q.proposal.limitUsd }) },
+    }),
   };
 }
 

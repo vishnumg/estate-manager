@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { userInfo } from "node:os";
-import type { Factory, FactoryCheck, FactorySpending, Limits, Missed, PretendPull, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
+import type { Factory, FactoryCheck, FactorySpending, Limits, ListCount, Missed, PretendPull, Project, RunDetail, WorkAnswer, Workstream, WorkstreamDetail } from "../shared/types.ts";
 import { Problem } from "./errors.ts";
 import type { Hub } from "./hub.ts";
 import type { Activity, Config, FactoryView, Ofr, Task } from "./ofr.ts";
@@ -10,6 +10,7 @@ import { readMissed, toFactory } from "./factories.ts";
 import { readDiff } from "./rounds.ts";
 import { type Need, placeFor } from "./secrets.ts";
 import type { Store } from "./store.ts";
+import { readCounts } from "./task-lists.ts";
 import { pullRequests, runFeed, shownAs, toDelivered, toItems, toRuns, toStages, toWorkstream } from "./work-view.ts";
 
 /** Says which project started a task, also when the project has no repository. */
@@ -41,6 +42,7 @@ export class Workstreams {
   list: Workstream[] = [];
   tries: Workstream[] = [];
   missed: Missed[] = [];
+  lists: ListCount[] = [];
 
   constructor(ofr: Ofr, store: Store, hub: Hub, changed: () => void, options: WorkOptions = {}) {
     this.#ofr = ofr;
@@ -238,13 +240,15 @@ export class Workstreams {
 
   async #read(): Promise<void> {
     try {
-      const [tasks, factories, missed, tries] = await Promise.all([
+      const [tasks, factories, missed, lists, tries] = await Promise.all([
         this.#ofr.get<Task[]>("/tasks?limit=200"),
         this.#ofr.get<FactoryView[]>("/factories"),
         readMissed(this.#ofr),
+        readCounts(this.#ofr, this.#store.data.projects),
         this.#store.data.drafts.some((d) => d.tries?.length) ? this.#ofr.get<Task[]>("/tasks?tries=true&limit=200") : [],
       ]);
       this.missed = missed;
+      this.lists = lists;
       this.up = true;
       // Test runs of an improvement round are not somebody's work.
       this.#tasks = tasks.filter((t) => !t.trial);
@@ -256,7 +260,7 @@ export class Workstreams {
       this.up = false;
       if (!(error instanceof Problem)) console.error(error);
     }
-    const now = JSON.stringify([this.up, this.factories, this.list, this.tries, this.missed]);
+    const now = JSON.stringify([this.up, this.factories, this.list, this.tries, this.missed, this.lists]);
     if (now === this.#last) return;
     this.#last = now;
     this.#changed();

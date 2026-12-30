@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AppState, Project, Thread, Workstream } from "../shared/types.ts";
 import { capital, Dot } from "./parts.tsx";
 import { Link } from "./router.tsx";
+import { listSays } from "./Tasks.tsx";
 
 export const threadSays = (t: Thread) =>
   ({ working: "working", asks: "needs you", done: "done", stopped: "stopped", failed: "did not finish" })[t.state];
@@ -36,6 +37,7 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
   const threads = state.threads.filter((t) => t.project === project?.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const work = state.workstreams.filter((w) => w.project === project?.id && recent(w));
   const waiting = inboxCount(state);
+  const list = state.lists.find((l) => l.project === project?.id);
   return (
     <nav className={`sidebar${open ? " open" : ""}`} aria-label="Main">
       <Link to={base || "/"} className="brand">
@@ -75,6 +77,12 @@ export function Sidebar({ state, project, path, open }: { state: AppState; proje
                 +
               </Link>
             </div>
+            {project.repo && (
+              <Link to={`${base}/tasks`} className="item" {...here(`${base}/tasks`)}>
+                <span className="name">Task list</span>
+                {list && <span className="sub">{listSays(list)}</span>}
+              </Link>
+            )}
             {work.length === 0 && <span className="item soft small">{state.ofr === "down" ? "Factory runtime is off" : "None yet"}</span>}
             {work.map((w) => (
               <Link key={w.id} to={`${base}/w/${w.id}`} className="item" {...here(`${base}/w/${w.id}`)}>

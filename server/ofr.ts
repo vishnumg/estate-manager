@@ -16,6 +16,7 @@ export type Question = {
   note?: string;
   answers?: string[];
   limit?: { on: "task" | "month"; limitUsd: number; spentUsd: number };
+  proposal?: { plan: string; tasks: number; approve: string; limitUsd?: number };
   openedAt: string;
   answer?: string;
 };

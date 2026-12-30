@@ -5,6 +5,7 @@ import { ago, Dot, money, Problem, Top, useAction, useNow } from "./parts.tsx";
 import { go, Link } from "./router.tsx";
 import { ProjectSecrets } from "./Secrets.tsx";
 import { threadSays, workSays } from "./Sidebar.tsx";
+import { listSays } from "./Tasks.tsx";
 
 function Line({ item, now }: { item: Thread | Workstream; now: number }) {
   const says = isWork(item) ? (item.asks[0]?.prompt ?? workSays(item)) : (item.waits ?? threadSays(item));
@@ -32,6 +33,7 @@ export function Home({ state, project }: { state: AppState; project: Project }) 
     ["Delivered", rest.filter((x) => isWork(x) && x.state === "done")],
     ["Earlier", rest.filter((x) => x.state !== "working" && !(isWork(x) && x.state === "done"))],
   ];
+  const list = state.lists.find((l) => l.project === project.id);
   const cards = (
     <div className="two">
       <div className="card">
@@ -70,6 +72,13 @@ export function Home({ state, project }: { state: AppState; project: Project }) 
         ) : (
           <div className="page">
             {cards}
+            {list && (
+              <Link to={`${base}/tasks`} className="line">
+                <Dot state={list.stuck ? "failed" : list.working ? "working" : ""} />
+                <span className="grow">Task list</span>
+                <span className="soft small">{listSays(list)}</span>
+              </Link>
+            )}
             {sections.map(
               ([name, items]) =>
                 items.length > 0 && (

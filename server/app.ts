@@ -23,6 +23,7 @@ import { readSecrets, removeSecret, setSecret } from "./secrets.ts";
 import { checkSetup } from "./setup.ts";
 import type { Store } from "./store.ts";
 import { type ThreadOptions, Threads } from "./threads.ts";
+import { TaskLists } from "./task-lists.ts";
 import { type WorkOptions, Workstreams } from "./workstreams.ts";
 
 export type AppOptions = {
@@ -91,6 +92,8 @@ const test = z.object({
   repos: z.array(z.string().regex(/^github\.com:[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)).max(20),
 });
 const was = z.object({ id: short, hidden: z.boolean() });
+/** The number of a task on a list. */
+const entry = z.number().int().positive().max(4_294_967_295);
 const bodies = {
   foundKey: z.object({ for: secretFor, name: secretName, from: z.enum(["shell", "superqode", "gh"]), place: z.string().max(4096).optional() }),
   secret: z.object({ for: secretFor, value: z.string().min(1).max(65_536) }),
@@ -112,6 +115,15 @@ const bodies = {
   work: z.object({ factory: short, project: short, prompt: words, key: z.string().min(8).max(100) }),
   workAnswer: z.object({ choice: short.optional(), text: words.optional(), limitUsd: z.number().positive().max(1e6).optional() }),
   limits: z.object({ taskLimitUsd: usd, monthLimitUsd: usd }),
+  listed: z.object({ title: short, text: words, factory: short, waitsFor: z.array(entry).max(100) }),
+  listedChange: z.object({
+    title: short.optional(),
+    text: words.optional(),
+    status: z.enum(["todo", "done", "dropped"]).optional(),
+    waitsFor: z.array(entry).max(100).optional(),
+    before: entry.nullable().optional(),
+  }),
+  planLimit: z.object({ limitUsd: usd }),
   again: z.object({ key: z.string().min(8).max(100) }),
   seen: z.object({ id: short.optional() }),
   files: z.object({ files: z.array(z.object({ path: z.string().min(1).max(4096), text: z.string().max(2_000_000), base: short })).min(1).max(200) }),
@@ -167,6 +179,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   const threads = new Threads(store, hub, changed, { draft: (id) => drafts.place(id), ...threadOptions });
   const work = new Workstreams(ofr, store, hub, changed, workOptions);
 
+  const lists = new TaskLists(ofr, (project) => work.repoOf(project));
   const rounds = new Rounds(ofr, join(data, "tests"));
   const found = new FoundKeys(keys);
   const runtime = new Runtime(ofr);
@@ -182,6 +195,7 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
     factories: work.factories,
     drafts: drafts.list,
     missed: work.missed,
+    lists: work.lists,
     seen: store.data.seen,
     alerts: store.data.alerts,
     ofr: work.up ? "up" : "down",
@@ -543,6 +557,28 @@ export function createApp({ key, store, projects, drafts: draftsAt, data, port, 
   });
   api.delete("/secrets/:name", async (c) => {
     await removeSecret(ofr, c.req.param("name"), (await read(c, bodies.noSecret)).for);
+    return c.body(null, 204);
+  });
+
+  api.get("/projects/:id/tasks", async (c) => c.json(await lists.read(c.req.param("id"))));
+  api.patch("/projects/:id/tasks", async (c) => {
+    await lists.pause(c.req.param("id"), (await read(c, bodies.paused)).paused);
+    await work.refresh();
+    return c.body(null, 204);
+  });
+  api.post("/projects/:id/tasks", async (c) => {
+    await lists.add(c.req.param("id"), await read(c, bodies.listed));
+    await work.refresh();
+    return c.body(null, 204);
+  });
+  api.patch("/projects/:id/tasks/:number", async (c) => {
+    await lists.change(c.req.param("id"), Number.parseInt(c.req.param("number"), 10) || 0, await read(c, bodies.listedChange));
+    await work.refresh();
+    return c.body(null, 204);
+  });
+  api.patch("/projects/:id/plans/:plan", async (c) => {
+    await lists.limit(c.req.param("id"), c.req.param("plan"), (await read(c, bodies.planLimit)).limitUsd);
+    await work.refresh();
     return c.body(null, 204);
   });
 

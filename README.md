@@ -5,6 +5,7 @@ Projects, Claude Code threads and factory workstreams in one web app, on your ow
 - A **project** is one repository and its folder on this computer.
 - A **thread** is one normal Claude Code session in that folder, with your own sign-in, settings and skills.
 - A **workstream** is one run of a factory for the project. [Open Factory Runtime](https://github.com/vishnumg/open-factory-runtime) (ofr) does the work in containers, and the app shows its stages, questions and results.
+- A project's **task list** holds what is to do in its repository, in order. Its factory does one task after another, each once the one before is merged.
 - The **Inbox** collects every question from every project, and **Runs** lists all factory work.
 - A **factory** is a folder with [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) files. Say what a new one should do and Claude drafts it. You change the draft in words, in forms or in its files, ofr checks it, and saving puts it in a folder or opens a pull request. Before that, Try it does one task with the draft: on a private copy of a project, with only the keys you tick, and with the pull requests shown instead of opened.
 
@@ -40,6 +41,12 @@ Settings, Phone and alerts, opens the app to your other devices. There are two w
 Either way a new device also has to be signed in: press Add a device and scan the code with its camera. A code works once, for ten minutes. Signing a device out works at once.
 
 The phone can show alerts while the app is closed. On an iPhone or iPad, add the app to the home screen first and open it from there. Alerts are encrypted for the device and travel through its maker's service.
+
+## Task lists
+
+A factory that keeps a task list, such as [software](https://github.com/vishnumg/open-industries/tree/main/software), splits a large plan into tasks. When you approve the plan, you set what they may spend together, and they go on the project's task list. ofr then starts them by itself, one at a time, and a task is done when its pull request is merged. A task that asks you something holds up only the tasks that wait for it.
+
+On the list you can add tasks, change their order, set what each waits for, pause it, and start a stuck one again. What a factory finds on the way comes as a suggestion, and starts only when you put it on the list. A project needs a repository on GitHub for this.
 
 ## Factories that improve themselves
 

@@ -16,6 +16,7 @@ import { Secrets } from "./Secrets.tsx";
 import { Spending } from "./Spending.tsx";
 import { Runs } from "./Runs.tsx";
 import { NewProject, Setup } from "./Start.tsx";
+import { Tasks } from "./Tasks.tsx";
 import { NewThread, ThreadScreen } from "./Threads.tsx";
 import { Top } from "./parts.tsx";
 import { go, Link, usePath } from "./router.tsx";
@@ -76,6 +77,8 @@ function App() {
         <Home state={state} project={project} />
       ) : kind === "settings" ? (
         <ProjectSettings state={state} project={project} />
+      ) : kind === "tasks" ? (
+        <Tasks state={state} project={project} key={id} />
       ) : kind === "new-thread" ? (
         <NewThread project={project} key={id} />
       ) : kind === "t" ? (

@@ -18,7 +18,8 @@ function quick(item: Thread | Workstream): { says: string; path: string; body: u
       : undefined;
   const ask = item.asks[0];
   const choice = ask?.choices[0];
-  if (!ask || !choice || item.asks.length > 1) return undefined;
+  // What a plan puts on the task list is read first.
+  if (!ask || !choice || item.asks.length > 1 || ask.proposal) return undefined;
   if (ask.limit) {
     const limitUsd = raised(ask.limit);
     return { says: `Raise to ${dollars(limitUsd)}`, path: `/workstreams/${item.id}/asks/${encodeURIComponent(ask.id)}`, body: { choice, limitUsd } };

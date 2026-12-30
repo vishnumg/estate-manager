@@ -546,6 +546,11 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
   const [first, ...others] = choices;
   const send = (a: WorkAnswer) => void act(() => answer(a));
   const field = explaining !== null || !first;
+  const { proposal } = ask;
+  const [limit, setLimit] = useState(proposal?.limitUsd === undefined ? "" : String(proposal.limitUsd));
+  const limitUsd = Number(limit.replace(/^\s*\$/, "") || NaN);
+  const approves = proposal !== undefined && first === proposal.approve;
+  const bad = approves && (limit.trim() ? !(limitUsd > 0) : proposal.limitUsd !== undefined);
   return (
     <section className="card asks" aria-label="Question">
       <div className="row wrap">
@@ -555,6 +560,12 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
           </div>
           {ask.note && <Text>{ask.note}</Text>}
           {!first && ask.hint && <p className="soft small">{ask.hint}</p>}
+          {approves && explaining === null && (
+            <label className="field" style={{ width: 260, marginTop: 14 }}>
+              Limit for the {proposal.tasks} tasks together, in $
+              <input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
+            </label>
+          )}
         </div>
         {explaining === null && first && (
           <div className="row wrap" style={{ gap: 10 }}>
@@ -563,7 +574,7 @@ function Ask({ ask, answer }: { ask: WorkAsk; answer: (a: WorkAnswer) => Promise
                 {answerSays(c)}
               </button>
             ))}
-            <button type="button" className="button main" disabled={busy} onClick={() => send({ choice: first })}>
+            <button type="button" className="button main" disabled={busy || bad} onClick={() => send({ choice: first, ...(approves && limit.trim() && { limitUsd }) })}>
               {answerSays(first)}
             </button>
           </div>
