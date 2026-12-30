@@ -39,7 +39,16 @@ function world() {
   writeFileSync(env, "# Secrets\n");
   const ofr = {
     get: async (path: string) =>
-      path === "/slack" ? { secrets: [{ name: "SLACK_BOT_TOKEN", set: false }], listeners: [{ factory: "maps", automation: "a", event: "app_mention" }] } : { ingressLocalOnly: false },
+      path === "/linear"
+        ? {
+            secrets: [
+              { name: "LINEAR_CLIENT_ID", set: true },
+              { name: "LINEAR_WEBHOOK_SECRET", set: false },
+            ],
+            lastEventAt: "2026-01-01T00:00:00Z",
+            listeners: [{ factory: "maps", automation: "b", event: "issue_labeled", labels: ["maps"] }],
+          }
+        : path === "/slack" ? { secrets: [{ name: "SLACK_BOT_TOKEN", set: false }], listeners: [{ factory: "maps", automation: "a", event: "app_mention" }] } : { ingressLocalOnly: false },
   } as unknown as Ofr;
   const run = async (program: string) =>
     program === "systemctl"
@@ -55,6 +64,7 @@ test("turns services on and off, with their keys in ofrd's own file", async () =
     canChange: true,
     github: "ann",
     slack: { missing: ["SLACK_BOT_TOKEN"], listeners: [{ factory: "maps", channels: [] }] },
+    linear: { missing: ["LINEAR_WEBHOOK_SECRET"], eventAt: "2026-01-01T00:00:00Z", listeners: [{ factory: "maps", labels: ["maps"] }] },
     isAddressInUse: false,
     listens: "http://127.0.0.1:8088",
   });
@@ -77,6 +87,19 @@ test("turns services on and off, with their keys in ofrd's own file", async () =
   await connections.setLangfuse(null);
   await connections.setAddress(null, []);
   expect(config().trim()).toBe("");
+});
+
+test("a runtime from before Linear", async () => {
+  const ofr = {
+    get: async (path: string) => {
+      if (path === "/linear") throw new Error("not found");
+      return path === "/slack" ? { secrets: [], listeners: [] } : { ingressLocalOnly: false };
+    },
+  } as unknown as Ofr;
+  const run = async () => ({ code: 1, err: "", out: "" });
+  const view = await new Connections(ofr, new Runtime(ofr, { run }), run).view();
+  expect(view.slack).toBeDefined();
+  expect(view.linear).toBeUndefined();
 });
 
 test("the address for events is not the app's own", async () => {

@@ -17,6 +17,7 @@ type Slack = {
   lastRefusal?: { at: string; reason: string };
   listeners: { factory: string; channels?: string[] }[];
 };
+type Linear = Pick<Slack, "secrets" | "lastEventAt" | "lastRefusal"> & { listeners: { factory: string; labels?: string[] }[] };
 
 /** The services that ofrd and this app work with, as far as this computer knows them. */
 export class Connections {
@@ -30,10 +31,11 @@ export class Connections {
   }
 
   async view(): Promise<ConnectionsView> {
-    const [files, system, slack, gh] = await Promise.all([
+    const [files, system, slack, linear, gh] = await Promise.all([
       this.#runtime.files(),
       this.#ofr.get<System>("/system").catch(() => null),
       this.#ofr.get<Slack>("/slack").catch(() => null),
+      this.#ofr.get<Linear>("/linear").catch(() => null),
       this.#run("gh", ["api", "user", "--jq", ".login"]),
     ]);
     const settings = files?.settings ?? {};
@@ -52,6 +54,14 @@ export class Connections {
           ...(slack.lastEventAt && { eventAt: slack.lastEventAt }),
           ...(slack.lastRefusal && { refused: slack.lastRefusal }),
           listeners: slack.listeners.map((l) => ({ factory: l.factory, channels: l.channels ?? [] })),
+        },
+      }),
+      ...(linear && {
+        linear: {
+          missing: linear.secrets.filter((s) => !s.set).map((s) => s.name),
+          ...(linear.lastEventAt && { eventAt: linear.lastEventAt }),
+          ...(linear.lastRefusal && { refused: linear.lastRefusal }),
+          listeners: linear.listeners.map((l) => ({ factory: l.factory, labels: l.labels ?? [] })),
         },
       }),
       ...(address && { address }),

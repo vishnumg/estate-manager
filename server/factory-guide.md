@@ -107,6 +107,8 @@ triggers:
   on the events where it makes sense.
 - `slack`: `app_mention`, `message_dm`, `message_posted`, `reaction_added`. `filter` takes
   `channel_ids`, `user_ids`, `keywords`, `emojis`.
+- `linear`: `issue_labeled`. `filter` takes `labels`, `teams`, `projects`. Give the factory a
+  label of its own, and add `integrations: [{type: linear}]` to `factory.yaml`.
 - `webhook`: `received`, with `filter: {webhook_ids: [<name>]}` and `webhooks/<name>.yaml`
   that holds `authMode: token` and `secretName`.
 

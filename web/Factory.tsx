@@ -328,7 +328,7 @@ function Remove({ name }: { name: string }) {
   );
 }
 
-const PROVIDER: Record<string, string> = { github: "GitHub", slack: "Slack", webhook: "Webhook" };
+const PROVIDER: Record<string, string> = { github: "GitHub", slack: "Slack", linear: "Linear", webhook: "Webhook" };
 
 function Starts({ state, name }: { state: AppState; name: string }) {
   const { found, error, read } = useRead<StartsView>(`/factories/${encodeURIComponent(name)}/starts`, [state.ofr, state.workstreams.length, JSON.stringify(state.factories)]);
